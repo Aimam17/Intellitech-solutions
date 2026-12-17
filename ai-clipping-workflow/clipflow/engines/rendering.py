@@ -39,15 +39,27 @@ def probe(path: str, ffprobe: str = "ffprobe") -> Probe:
 
 
 def face_center_x(path: str, start: float, end: float, step_s: float = 1.0) -> float | None:
-    """Median horizontal face position (0..1) across the interval, or None. Needs OpenCV."""
+    """Median horizontal face position (0..1) across the interval, or None.
+
+    Optional: any problem here (OpenCV missing, a build without the Haar model, a decode error) falls back to
+    a centred crop rather than failing the render."""
+    try:
+        return _face_center_x(path, start, end, step_s)
+    except Exception:  # noqa: BLE001 - face tracking must never break a render
+        return None
+
+
+def _face_center_x(path: str, start: float, end: float, step_s: float) -> float | None:
     try:
         import cv2
     except ImportError:
         return None
     data_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
-    cascade = cv2.CascadeClassifier(data_dir + "haarcascade_frontalface_default.xml") if data_dir else None
-    if cascade is None or cascade.empty():
-        return None  # model file not shipped with this OpenCV build: fall back to centred crop
+    if not data_dir or not hasattr(cv2, "CascadeClassifier"):
+        return None
+    cascade = cv2.CascadeClassifier(data_dir + "haarcascade_frontalface_default.xml")
+    if cascade.empty():
+        return None
     cap = cv2.VideoCapture(path)
     xs, t = [], start
     try:

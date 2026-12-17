@@ -22,12 +22,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-vision = ["opencv-python-headless>=4.9"]
+vision = ["opencv-python-headless>=4.9,<5"]  # 4.x ships the Haar face model
 whisper = ["faster-whisper>=1.0"]
 google = ["google-api-python-client>=2.120", "google-auth>=2.29", "google-auth-oauthlib>=1.2"]
 postgres = ["psycopg[binary]>=3.1"]
 s3 = ["boto3>=1.34"]
-dev = ["pytest>=8.0", "ruff>=0.4", "opencv-python-headless>=4.9"]
+dev = ["pytest>=8.0", "ruff>=0.4", "opencv-python-headless>=4.9,<5"]
 
 [project.scripts]
 clipflow-demo = "clipflow.demo:main"
