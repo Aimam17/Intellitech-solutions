@@ -1,9 +1,15 @@
-name: CI
+name: ai-accountant-workflow
 
 on:
   push:
     branches: [main]
+    paths:
+      - "ai-accountant-workflow/**"
+      - ".github/workflows/ai-accountant-workflow.yml"
   pull_request:
+    paths:
+      - "ai-accountant-workflow/**"
+      - ".github/workflows/ai-accountant-workflow.yml"
 
 permissions:
   contents: read
@@ -11,6 +17,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-accountant-workflow
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: infra/terraform
+        working-directory: ai-accountant-workflow/infra/terraform
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3

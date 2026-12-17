@@ -43,5 +43,5 @@ variable "enable_guardduty" {
 variable "repo_url" {
   description = "Git URL the host clones the app from"
   type        = string
-  default     = "https://github.com/Aimam17/intellitech-solutions.git"
+  default     = "https://github.com/Aimam17/Intellitech-solutions.git"
 }

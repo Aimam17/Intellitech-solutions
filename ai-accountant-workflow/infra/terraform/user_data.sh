@@ -10,7 +10,7 @@ curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-co
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
 git clone ${repo_url} /opt/intellitech
-cd /opt/intellitech
+cd /opt/intellitech/ai-accountant-workflow
 aws secretsmanager get-secret-value --region ${region} --secret-id ${secret_arn} \
   --query SecretString --output text > .env
 chmod 600 .env
