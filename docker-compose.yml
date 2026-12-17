@@ -1,0 +1,48 @@
+# Single-firm pilot: API, worker and PostgreSQL on one private host.
+# The API binds to localhost only; put it behind an identity-aware proxy or VPN (see README).
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: intellitech
+      POSTGRES_USER: intellitech
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U intellitech"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      INTELLITECH_DATABASE_URL: postgresql+psycopg://intellitech:${POSTGRES_PASSWORD}@db:5432/intellitech
+      INTELLITECH_DOCUMENT_STORE_PATH: /data/documents
+    volumes:
+      - appdata:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["intellitech-worker"]
+    env_file: .env
+    environment:
+      INTELLITECH_DATABASE_URL: postgresql+psycopg://intellitech:${POSTGRES_PASSWORD}@db:5432/intellitech
+      INTELLITECH_DOCUMENT_STORE_PATH: /data/documents
+    volumes:
+      - appdata:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+
+volumes:
+  pgdata:
+  appdata:
