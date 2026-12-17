@@ -5,3 +5,4 @@ AI solutions, one folder each.
 | Folder | What it is |
 |---|---|
 | [`ai-accountant-workflow`](ai-accountant-workflow/) | Governed AI back office for accounting firms: six workers for email, documents, bookkeeping prep, scheduling and monitoring, with human approval gates |
+| [`ai-clipping-workflow`](ai-clipping-workflow/) | Rights-gated AI clipping and distribution: six bots that detect moments in authorized streams, render captioned 9:16 clips, route them through human review, publish, and track performance and campaign payouts |

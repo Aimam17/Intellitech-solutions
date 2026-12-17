@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clipflow"
+version = "0.1.0"
+description = "Rights-gated AI clipping and distribution workflow: six logical bots on one control plane."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "sqlalchemy>=2.0",
+  "pydantic-settings>=2.2",
+  "python-multipart>=0.0.9",
+  "celery[redis]>=5.4",
+  "anthropic>=0.40",
+  "httpx>=0.27",
+  "pillow>=10.0",
+  "imagehash>=4.3",
+]
+
+[project.optional-dependencies]
+vision = ["opencv-python-headless>=4.9"]
+whisper = ["faster-whisper>=1.0"]
+google = ["google-api-python-client>=2.120", "google-auth>=2.29", "google-auth-oauthlib>=1.2"]
+postgres = ["psycopg[binary]>=3.1"]
+s3 = ["boto3>=1.34"]
+dev = ["pytest>=8.0", "ruff>=0.4", "opencv-python-headless>=4.9"]
+
+[project.scripts]
+clipflow-demo = "clipflow.demo:main"
+
+[tool.setuptools.packages.find]
+include = ["clipflow*"]
+
+[tool.setuptools.package-data]
+clipflow = ["static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008", "UP042"]

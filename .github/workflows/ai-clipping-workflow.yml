@@ -1,0 +1,44 @@
+name: ai-clipping-workflow
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ai-clipping-workflow/**"
+      - ".github/workflows/ai-clipping-workflow.yml"
+  pull_request:
+    paths:
+      - "ai-clipping-workflow/**"
+      - ".github/workflows/ai-clipping-workflow.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-clipping-workflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - run: pip install -e ".[dev]"
+      - run: ruff check clipflow tests
+      - run: pytest -q
+      - run: python -m clipflow.demo
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-clipping-workflow/infrastructure/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check
+      - run: terraform init -backend=false
+      - run: terraform validate

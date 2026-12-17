@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clipflow — editorial review</title>
+<style>
+  :root { --ink:#16181d; --muted:#626b78; --line:#e2e5ea; --bg:#f5f6f8; --card:#fff; --accent:#5b3df5; --ok:#127a3a; --bad:#b42318; --warn:#b54708; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; gap:10px; align-items:center; padding:12px 22px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 14px 0 0; }
+  input, button, textarea { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { color:var(--bad); border-color:#f3c5c0; }
+  .kill-on { background:var(--bad) !important; color:#fff !important; }
+  main { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:18px; padding:18px 22px; max-width:1500px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  .clip { display:grid; grid-template-columns:200px 1fr; gap:16px; border-top:1px solid var(--line); padding:14px 0; }
+  .clip:first-of-type { border-top:0; }
+  video { width:200px; aspect-ratio:9/16; background:#000; border-radius:8px; }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:#eef0ff; color:#3c2fb8; margin:0 4px 4px 0; }
+  .tag.high { background:#e8f6ee; color:var(--ok); } .tag.review { background:#fff4e5; color:var(--warn); }
+  .bars div { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+  .bars span.b { height:6px; background:var(--accent); border-radius:3px; }
+  .muted { color:var(--muted); } .small { font-size:12px; }
+  .checks label { display:block; margin:3px 0; }
+  .row { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .item { border-top:1px solid var(--line); padding:10px 0; } .item:first-of-type { border-top:0; }
+  .meter { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin:6px 0; } .meter i { display:block; height:100%; background:var(--ok); }
+  table { width:100%; border-collapse:collapse; font-size:12px; } td { padding:4px 6px; border-top:1px solid var(--line); }
+  @media (max-width:950px){ main { grid-template-columns:1fr; } .clip { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>clipflow review</h1>
+  <input id="key" type="password" placeholder="API key (if set)">
+  <input id="who" placeholder="Your name">
+  <button class="primary" onclick="load()">Refresh</button>
+  <button id="kill" class="danger" onclick="toggleKill()">Kill switch</button>
+  <span id="status" class="muted small"></span>
+</header>
+<main>
+  <section><h2>Clips waiting for review</h2><div id="clips" class="muted">Loading…</div></section>
+  <div style="display:grid; gap:18px; align-content:start">
+    <section><h2>Technology budget</h2><div id="budget"></div></section>
+    <section><h2>Tasks</h2><div id="tasks"></div></section>
+    <section><h2>Recent publications</h2><div id="pubs"></div></section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let killOn = false;
+try { $("who").value = localStorage.getItem("cf.who") || ""; } catch (e) {}
+function hdr(){ const h={"Content-Type":"application/json"}; if($("key").value) h["X-API-Key"]=$("key").value; return h; }
+async function api(path, opts={}) {
+  const r = await fetch("/api"+path, {...opts, headers: hdr()});
+  if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`);
+  return r.json();
+}
+function who(){ const w=$("who").value.trim(); if(!w){ alert("Enter your name: reviews are recorded against it."); throw new Error("no name"); } try{localStorage.setItem("cf.who",w);}catch(e){} return w; }
+
+async function load() {
+  $("status").textContent = "Loading…";
+  try {
+    const [clips, tasks, budget, pubs] = await Promise.all([api("/clips"), api("/tasks"), api("/budget"), api("/publications")]);
+    $("clips").innerHTML = clips.length ? clips.map(c => {
+      const bd = Object.entries(c.score_breakdown || {});
+      return `<div class="clip" data-start="${Date.now()}" id="c-${c.id}">
+        <video controls preload="metadata" src="/api/clips/${c.id}/video"></video>
+        <div>
+          <div><span class="tag ${esc(c.priority)}">${esc(c.priority)} · ${esc(c.score)}</span><span class="tag">${esc(c.brand)}</span><span class="tag">${esc(c.template)}</span>${c.campaign_id ? '<span class="tag">campaign</span>' : ""}</div>
+          <div><b>${esc(c.title)}</b></div>
+          <div class="muted small">${esc(c.creator)} · ${esc(c.duration_s)}s · QC ${c.qc.passed ? "passed" : "FAILED: " + esc((c.qc.failures||[]).join("; "))} · ${esc(c.qc.lufs)} LUFS</div>
+          ${c.assessment && c.assessment.context_note ? `<div class="small">Context: ${esc(c.assessment.context_note)}</div>` : ""}
+          ${c.disclosure ? `<div class="small"><b>Disclosure:</b> ${esc(c.disclosure)}</div>` : ""}
+          <details class="small"><summary>Description and score</summary><pre style="white-space:pre-wrap">${esc(c.description)}</pre>
+            <div class="bars">${bd.map(([k,v]) => `<div><span style="width:110px">${esc(k)}</span><span class="b" style="width:${Math.max(2,v*3)}px"></span>${esc(v)}</div>`).join("")}</div></details>
+          <div class="checks small">
+            <label><input type="checkbox" class="ck" value="context_ok"> Edit keeps the original context and sequence</label>
+            <label><input type="checkbox" class="ck" value="quote_verified"> Captions and any quoted title match what was said</label>
+            <label><input type="checkbox" class="ck" value="rights_ok"> Rights and destinations look right</label>
+          </div>
+          <div class="row"><button class="primary" onclick="review('${c.id}', true)">Approve</button>
+            <input id="n-${c.id}" placeholder="Notes (required to reject)" size="28">
+            <button class="danger" onclick="review('${c.id}', false)">Reject</button></div>
+        </div></div>`;
+    }).join("") : `<span class="muted">Nothing to review.</span>`;
+
+    const pct = Math.min(100, budget.pct);
+    $("budget").innerHTML = `<div class="meter"><i style="width:${pct}%;background:${pct>=100?"var(--bad)":pct>=80?"var(--warn)":"var(--ok)"}"></i></div>
+      <div class="small">$${esc(budget.spent_usd)} of $${esc(budget.cap_usd)} this month (${esc(budget.pct)}%)${budget.nonessential_paused ? " — nonessential jobs paused" : ""}</div>`;
+
+    $("tasks").innerHTML = tasks.length ? tasks.map(t => `<div class="item"><span class="tag">${esc(t.kind)}</span>${esc(t.title)}
+      ${t.kind === "manual_upload" ? `<div class="row"><input id="u-${t.ref_id}" placeholder="Published URL" size="26"><button onclick="confirmUpload('${t.ref_id}','${t.id}')">Mark uploaded</button></div>` : ""}
+      <div class="row"><button onclick="closeTask('${t.id}')">Done</button></div></div>`).join("") : `<span class="muted small">No open tasks.</span>`;
+
+    $("pubs").innerHTML = `<table>${pubs.slice(0,12).map(p => `<tr><td>${esc(p.state)}</td><td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>` : "—"}</td></tr>`).join("")}</table>`;
+    $("status").textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch (e) { $("status").textContent = e.message; }
+}
+
+async function review(id, approve) {
+  const el = $("c-"+id);
+  const checks = {}; el.querySelectorAll(".ck").forEach(c => checks[c.value] = c.checked);
+  const notes = $("n-"+id).value;
+  if (!approve && !notes) { alert("Add a note saying why."); return; }
+  try {
+    await api(`/clips/${id}/review`, {method:"POST", body: JSON.stringify({reviewer: who(), approve, checks, notes: notes || null,
+      review_seconds: Math.round((Date.now() - Number(el.dataset.start)) / 1000)})});
+    load();
+  } catch (e) { alert(e.message); }
+}
+async function confirmUpload(pubId, taskId) {
+  const url = $("u-"+pubId).value.trim(); if (!url) { alert("Paste the published URL"); return; }
+  try { await api(`/publications/${pubId}/manual-confirm`, {method:"POST", body: JSON.stringify({url, by: who()})}); await closeTask(taskId); }
+  catch (e) { alert(e.message); }
+}
+async function closeTask(id) { try { await api(`/tasks/${id}?status=done&by=${encodeURIComponent(who())}`, {method:"PATCH"}); load(); } catch (e) { alert(e.message); } }
+async function toggleKill() {
+  const reason = prompt(killOn ? "Reason for turning publishing back on?" : "Reason for stopping all publishing?"); if (!reason) return;
+  try { const r = await api("/kill-switch", {method:"POST", body: JSON.stringify({enabled: !killOn, reason, by: who()})});
+    killOn = r.kill_switch; $("kill").classList.toggle("kill-on", killOn); $("kill").textContent = killOn ? "Publishing stopped" : "Kill switch"; }
+  catch (e) { alert(e.message); }
+}
+load();
+</script>
+</body>
+</html>

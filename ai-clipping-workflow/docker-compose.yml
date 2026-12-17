@@ -1,0 +1,56 @@
+# MVP control plane on one VPS (proposal section 09): API, Celery workers + beat, Valkey, PostgreSQL.
+# The API binds to localhost; put the dashboard behind a VPN or identity-aware proxy.
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    CLIPFLOW_DATABASE_URL: postgresql+psycopg://clipflow:${POSTGRES_PASSWORD}@db:5432/clipflow
+    CLIPFLOW_BROKER_URL: redis://valkey:6379/0
+    CLIPFLOW_QUEUE_MODE: celery
+    CLIPFLOW_STORAGE_PATH: /data/media
+    CLIPFLOW_GOOGLE_TOKEN_DIR: /data/tokens
+  volumes:
+    - media:/data
+  depends_on:
+    db: { condition: service_healthy }
+    valkey: { condition: service_started }
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: clipflow
+      POSTGRES_USER: clipflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clipflow"]
+      interval: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes: [valkeydata:/data]
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+
+  worker:
+    <<: *app
+    # Media decoding is untrusted input: workers run without the publishing credentials' network needs
+    # beyond what they use, as a non-root user, with CPU/memory limits.
+    command: ["celery", "-A", "clipflow.worker", "worker", "--loglevel=INFO", "--concurrency=2"]
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 4g }
+
+  beat:
+    <<: *app
+    command: ["celery", "-A", "clipflow.worker", "beat", "--loglevel=INFO"]
+
+volumes:
+  pgdata:
+  valkeydata:
+  media:
