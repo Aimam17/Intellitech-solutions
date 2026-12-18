@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from clipflow.engines import scoring
-from clipflow.shared import rights
+from clipflow.shared import licensing as rights
 from clipflow.shared.models import Campaign, ClipCandidate, ContentRight, Payout, Publication, RenderedClip, Submission
 from clipflow.shared.queue import JobContext, PermanentError, PolicyBlocked, job
 

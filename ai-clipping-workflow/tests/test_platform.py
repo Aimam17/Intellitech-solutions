@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from clipflow.integrations import twitch
 from clipflow.shared import budget
-from clipflow.shared.db import session_scope
+from clipflow.shared.database import session_scope
 from clipflow.shared.models import JobExecution, SignalSnapshot, SystemFlag
 from clipflow.shared.queue import REGISTRY, Spec, dispatch, drain, run_job
 

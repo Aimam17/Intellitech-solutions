@@ -7,9 +7,10 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from clipflow.engines import dedupe, event_detection
+from clipflow.engines import dedupe, highlight_detection
 from clipflow.engines.transcription import transcriber_for
-from clipflow.shared import budget, rights
+from clipflow.shared import budget, gpu
+from clipflow.shared import licensing as rights
 from clipflow.shared.models import ClipCandidate, ContentRight, Creator, Event, SignalSnapshot, SourceVideo, utcnow
 from clipflow.shared.queue import JobContext, PolicyBlocked, job
 
@@ -39,11 +40,14 @@ def analyze_source(ctx: JobContext) -> dict:
         sv.status = "blocked"
         raise PolicyBlocked("ingestion refused: " + "; ".join(gate.reasons))
 
+    if ctx.settings.transcriber == "faster_whisper" and ctx.settings.gpu_backend != "cpu" and not sv.transcript:
+        segments = gpu.await_task(ctx, "transcribe", {"source_key": sv.storage_key})["segments"]
+    else:
+        segments = transcriber_for(ctx.settings.transcriber).transcribe(ctx.storage.local_path(sv.storage_key), sv.transcript)
     path = ctx.storage.local_path(sv.storage_key)
-    segments = transcriber_for(ctx.settings.transcriber).transcribe(path, sv.transcript)
     sv.transcript = segments
-    audio = event_detection.audio_levels(path, ctx.settings.ffmpeg_bin)
-    events = event_detection.detect(segments=segments, duration_s=sv.duration_s or 0, audio=audio,
+    audio = highlight_detection.audio_levels(path, ctx.settings.ffmpeg_bin)
+    events = highlight_detection.detect(segments=segments, duration_s=sv.duration_s or 0, audio=audio,
                                     chat=sv.chat_signal, baseline=creator_baseline(ctx, creator),
                                     tags=sorted(set(sv.tags or []) | set(creator.tags or [])))
     minutes = Decimal(str((sv.duration_s or 0) / 60))
@@ -62,7 +66,7 @@ def analyze_source(ctx: JobContext) -> dict:
                    context_start_s=de.context_start_s, context_end_s=de.context_end_s,
                    triggers=[{"t": t.t, "kind": t.kind, "strength": round(t.strength, 3), **t.detail} for t in de.triggers],
                    confidence=de.confidence, transcript_excerpt=de.excerpt, tags=de.tags,
-                   detector_version=event_detection.DETECTOR_VERSION)
+                   detector_version=highlight_detection.DETECTOR_VERSION)
         ctx.session.add(ev)
         ctx.session.flush()
         recent.append(ev)

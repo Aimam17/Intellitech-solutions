@@ -1,0 +1,23 @@
+# Public entry point. Only three things are reachable from the internet:
+#   /webhooks/twitch  - Twitch EventSub (HMAC-verified by the app)
+#   /internal/gpu/*   - GPU agents (bearer token; RunPod pods need to reach it)
+#   /health           - uptime checks
+# Everything else (dashboard, API, metrics) is private: Tailscale or SSH tunnel to 127.0.0.1:8000.
+{$CLIPFLOW_DOMAIN} {
+	encode gzip
+	@public path /webhooks/twitch /internal/gpu/* /health
+	handle @public {
+		request_body {
+			max_size 2GB
+		}
+		reverse_proxy api:8000
+	}
+	handle {
+		respond "Not found" 404
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}

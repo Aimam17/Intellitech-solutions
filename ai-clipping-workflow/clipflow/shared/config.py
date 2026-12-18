@@ -22,18 +22,53 @@ class Settings(BaseSettings):
     ffprobe_bin: str = "ffprobe"
     caption_font: str = "DejaVu Sans"
 
-    # Models: "claude" for the Anthropic API, "fake" for deterministic local runs.
-    llm_provider: str = "fake"
+    # ---- AI model routing (proposal section 07) ----
+    # First pass on every event: "ollama" (local Qwen/Llama) or "rules" (no model; tests and offline runs).
+    first_pass_provider: str = "rules"
+    ollama_url: str = "http://ollama:11434"
+    ollama_model: str = "qwen3:8b"
+    # Difficult highlight review and titles: "gemini", "openai", "claude" or "none" (first pass decides alone).
+    review_provider: str = "none"
+    # Weekly strategy memo with a higher-capability model, only once there is enough data. "none" disables it.
+    strategy_provider: str = "none"
+    strategy_model: str | None = None
+    strategy_min_publications: int = 20
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_input_cost_per_mtok: float = 1.50  # set to your current rate card
+    gemini_output_cost_per_mtok: float = 7.50
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-5.4-mini"
+    openai_input_cost_per_mtok: float = 0.75
+    openai_output_cost_per_mtok: float = 4.50
     anthropic_api_key: str | None = None
-    anthropic_model: str = "claude-haiku-5-5"  # small model for candidate ranking
-    anthropic_review_model: str = "claude-sonnet-5-5"  # larger model only for complex review / weekly strategy
-    llm_input_cost_per_mtok: float = 1.0
-    llm_output_cost_per_mtok: float = 5.0
+    anthropic_model: str = "claude-haiku-5-5"
+    anthropic_input_cost_per_mtok: float = 1.0
+    anthropic_output_cost_per_mtok: float = 5.0
+    llm_timeout_s: float = 60.0
     transcriber: str = "provided"  # "provided" (creator/partner transcript), "faster_whisper"
+    whisper_model: str = "large-v3-turbo"
+    mediapipe_face_model: str = "/opt/models/blaze_face_short_range.tflite"
+
+    # ---- production worker (GPU) ----
+    # "cpu": the main worker renders; "agent": a GPU agent you run (local GPU); "runpod": agent on a RunPod pod
+    # that is started when GPU work is waiting and stopped after it has been idle.
+    gpu_backend: str = "cpu"
+    gpu_agent_token: str | None = None
+    gpu_task_lease_s: int = 1800
+    runpod_api_key: str | None = None
+    runpod_pod_id: str | None = None
+    runpod_api_url: str = "https://api.runpod.io/v2"
+    runpod_idle_minutes: int = 10
+    runpod_max_session_minutes: int = 240
+    video_encoder: str = "libx264"  # h264_nvenc on an NVIDIA GPU
 
     # Publishing: "fake" or "google" for YouTube. TikTok and Instagram start as manual queues.
     youtube_provider: str = "fake"
+    youtube_privacy: str = "private"  # keep uploads private until the pilot sign-off; then "public"
     google_token_dir: str = "./data/tokens"
+    instagram_provider: str = "fake"  # "graph" for the Instagram Graph API (verified Meta access required)
+    instagram_graph_version: str = "v24.0"
 
     # Twitch EventSub
     twitch_eventsub_secret: str | None = None
@@ -58,6 +93,10 @@ class Settings(BaseSettings):
     retain_raw_days: int = 7
     retain_intermediate_days: int = 2
     retain_output_days: int = 90
+
+    # Schema: tests and local runs create tables directly; deployments run Alembic migrations instead.
+    auto_create_schema: bool = True
+    public_base_url: str | None = None  # https URL Caddy serves (Twitch webhook, GPU agents)
 
     max_job_attempts: int = 5
     retry_base_seconds: float = 5.0

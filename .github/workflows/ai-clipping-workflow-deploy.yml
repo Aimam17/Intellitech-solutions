@@ -1,0 +1,42 @@
+name: ai-clipping-workflow deploy
+
+# Manual deploy to the pilot VPS over Tailscale. Required repository secrets:
+#   TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET  - Tailscale OAuth client (tag:ci)
+#   DEPLOY_HOST                           - the server's Tailscale name, e.g. clipflow-pilot
+#   DEPLOY_SSH_KEY                        - private key for the "deploy" user
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref / image tag to deploy (commit SHA built by CI)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: Deploy
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          REF: ${{ inputs.ref }}
+        run: |
+          install -m 600 /dev/null ~/.ssh_key && printf '%s\n' "$KEY" > ~/.ssh_key
+          ssh -i ~/.ssh_key -o StrictHostKeyChecking=accept-new "deploy@$HOST" \
+            "CLIPFLOW_IMAGE=ghcr.io/aimam17/clipflow:$REF /opt/clipflow/ai-clipping-workflow/deploy/deploy.sh $REF"
+      - name: Smoke test
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -i ~/.ssh_key "deploy@$HOST" \
+            'cd /opt/clipflow/ai-clipping-workflow && set -a && . ./.env && set +a && docker compose exec -T api python scripts/smoke_test.py --key "$CLIPFLOW_API_KEY"'

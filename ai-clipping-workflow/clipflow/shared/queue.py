@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from clipflow.shared import audit, budget
 from clipflow.shared.config import Settings, get_settings
-from clipflow.shared.db import session_scope
+from clipflow.shared.database import session_scope
 from clipflow.shared.models import JobExecution, ReviewTask, SystemFlag, utcnow
 
 log = logging.getLogger("clipflow.queue")
@@ -83,10 +83,12 @@ def configure_celery(settings: Settings | None = None) -> Celery:
         task_routes={"clipflow.run_job": {"queue": "default"}},
         beat_schedule={
             "sweep": {"task": "clipflow.sweep", "schedule": 30.0},
+            "gpu": {"task": "clipflow.scheduled", "schedule": 60.0, "args": ("master.gpu_autoscale",)},
             "budget": {"task": "clipflow.scheduled", "schedule": 3600.0, "args": ("master.budget_check",)},
             "metrics": {"task": "clipflow.scheduled", "schedule": 900.0, "args": ("analytics.collect_due",)},
             "daily": {"task": "clipflow.scheduled", "schedule": 86400.0, "args": ("analytics.daily_report",)},
             "retention": {"task": "clipflow.scheduled", "schedule": 86400.0, "args": ("master.retention",)},
+            "weekly": {"task": "clipflow.scheduled", "schedule": 7 * 86400.0, "args": ("analytics.weekly_strategy",)},
         },
     )
     return celery_app
@@ -118,7 +120,8 @@ def sweep() -> int:
 def scheduled(job_type: str) -> None:
     with session_scope() as s:
         spec = REGISTRY[job_type]
-        dispatch(s, job_type, {}, key=f"{job_type}:{utcnow():%Y-%m-%dT%H}", bot=spec.bot)
+        stamp = f"{utcnow():%Y-%m-%dT%H:%M}" if job_type == "master.gpu_autoscale" else f"{utcnow():%Y-%m-%dT%H}"
+        dispatch(s, job_type, {}, key=f"{job_type}:{stamp}", bot=spec.bot)
 
 
 def _send_after_commit(session: Session) -> None:
@@ -166,9 +169,10 @@ class JobContext:
 
     @cached_property
     def llm(self):
-        from clipflow.integrations.llm import llm_for
+        """Model router: local first pass, review model for hard cases and titles, strategy model weekly."""
+        from clipflow.integrations.llm import ModelRouter
 
-        return llm_for(self.settings, on_cost=self._model_cost)
+        return ModelRouter(self.settings, on_cost=self._model_cost)
 
     @cached_property
     def storage(self):
@@ -278,7 +282,7 @@ def drain(max_jobs: int = 5000, force_due: bool = False) -> int:
         if force_due:
             with session_scope() as s:
                 for j in s.scalars(select(JobExecution).where(JobExecution.status.in_(["pending", "failed"]))):
-                    if not (j.last_error or "").startswith("paused"):
+                    if not (j.last_error or "").startswith(("paused", "waiting for GPU")):
                         j.next_run_at = utcnow()
         if run_job() is None:
             if not force_due:

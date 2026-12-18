@@ -59,7 +59,7 @@ def main() -> None:
     from clipflow.api import app
     from clipflow.integrations.publishers import publisher_for
     from clipflow.shared.config import get_settings
-    from clipflow.shared.db import session_scope
+    from clipflow.shared.database import session_scope
     from clipflow.shared.models import Account, Publication, utcnow
     from clipflow.shared.queue import dispatch, drain
 

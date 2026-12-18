@@ -1,19 +1,22 @@
-# MVP control plane on one VPS (proposal section 09): API, Celery workers + beat, Valkey, PostgreSQL.
-# The API binds to localhost; put the dashboard behind a VPN or identity-aware proxy.
+# Single-VPS control plane (proposal section 06): Hetzner 4 vCPU / 8 GB, Ubuntu LTS, Docker Compose.
+#   docker compose up -d                                  core stack + monitoring
+#   docker compose --profile local-llm up -d              also run Ollama for first-pass analysis on the VPS
+# Public traffic reaches only Caddy (webhooks, GPU agents, health). Dashboard, API, Grafana and Prometheus bind to
+# 127.0.0.1: reach them over Tailscale (`tailscale serve`) or an SSH tunnel.
 x-app: &app
+  image: ${CLIPFLOW_IMAGE:-ghcr.io/aimam17/clipflow:latest}
   build: .
   env_file: .env
   environment:
     CLIPFLOW_DATABASE_URL: postgresql+psycopg://clipflow:${POSTGRES_PASSWORD}@db:5432/clipflow
     CLIPFLOW_BROKER_URL: redis://valkey:6379/0
     CLIPFLOW_QUEUE_MODE: celery
-    CLIPFLOW_STORAGE_PATH: /data/media
+    CLIPFLOW_AUTO_CREATE_SCHEMA: "false"
     CLIPFLOW_GOOGLE_TOKEN_DIR: /data/tokens
+    CLIPFLOW_STORAGE_PATH: /data/media
   volumes:
-    - media:/data
-  depends_on:
-    db: { condition: service_healthy }
-    valkey: { condition: service_started }
+    - appdata:/data
+  restart: unless-stopped
 
 services:
   db:
@@ -26,31 +29,102 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U clipflow"]
       interval: 5s
-      retries: 10
+      retries: 20
+    restart: unless-stopped
 
   valkey:
     image: valkey/valkey:8
     command: ["valkey-server", "--appendonly", "yes"]
     volumes: [valkeydata:/data]
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
 
   api:
     <<: *app
     ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_started }
 
   worker:
     <<: *app
-    # Media decoding is untrusted input: workers run without the publishing credentials' network needs
-    # beyond what they use, as a non-root user, with CPU/memory limits.
     command: ["celery", "-A", "clipflow.worker", "worker", "--loglevel=INFO", "--concurrency=2"]
+    healthcheck: { disable: true }
     deploy:
       resources:
-        limits: { cpus: "2.0", memory: 4g }
+        limits: { cpus: "2.5", memory: 5g }   # decodes untrusted media: bounded
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_started }
 
   beat:
     <<: *app
-    command: ["celery", "-A", "clipflow.worker", "beat", "--loglevel=INFO"]
+    command: ["celery", "-A", "clipflow.worker", "beat", "--loglevel=INFO", "--schedule", "/tmp/celerybeat-schedule"]
+    healthcheck: { disable: true }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    environment:
+      CLIPFLOW_DOMAIN: ${CLIPFLOW_DOMAIN:?set CLIPFLOW_DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [api]
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-llm"]
+    volumes: [ollama:/root/.ollama]
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 6g }
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
+    ports: ["127.0.0.1:9090:9090"]
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/secrets:/etc/alertmanager/secrets:ro
+    ports: ["127.0.0.1:9093:9093"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    restart: unless-stopped
 
 volumes:
   pgdata:
   valkeydata:
-  media:
+  appdata:
+  caddydata:
+  ollama:
+  prometheus:
+  grafana:

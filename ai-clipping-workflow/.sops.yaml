@@ -1,0 +1,10 @@
+# SOPS + age (proposal: secrets). Replace the recipient with your age public key(s):
+#   age-keygen -o ~/.config/sops/age/keys.txt     (keep the private key OFF the repo; one copy on the server)
+#   sops --encrypt --in-place deploy/secrets/production.env
+creation_rules:
+  - path_regex: deploy/secrets/.*\.env$
+    age: >-
+      age1replacewithyourpublickeyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+  - path_regex: monitoring/secrets/.*$
+    age: >-
+      age1replacewithyourpublickeyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx

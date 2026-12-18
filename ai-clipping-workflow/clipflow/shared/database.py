@@ -36,10 +36,14 @@ def get_engine(url: str | None = None):
     return _engine
 
 
-def init_db(url: str | None = None) -> None:
+def init_db(url: str | None = None, *, force: bool = False) -> None:
+    """Create tables directly (tests, local runs). Deployments set CLIPFLOW_AUTO_CREATE_SCHEMA=false and run
+    ``alembic upgrade head`` instead, so schema changes are versioned."""
     from clipflow.shared import models  # noqa: F401
 
-    Base.metadata.create_all(get_engine(url))
+    engine = get_engine(url)
+    if force or get_settings().auto_create_schema:
+        Base.metadata.create_all(engine)
 
 
 @contextmanager

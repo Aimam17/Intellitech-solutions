@@ -19,10 +19,14 @@ dependencies = [
   "httpx>=0.27",
   "pillow>=10.0",
   "imagehash>=4.3",
+  "pyyaml>=6.0",
+  "prometheus-client>=0.20",
+  "alembic>=1.13",
+  "mediapipe>=0.10.20",
 ]
 
 [project.optional-dependencies]
-vision = ["opencv-python-headless>=4.9,<5"]  # 4.x ships the Haar face model
+vision = ["opencv-python-headless>=4.9,<5"]  # Haar fallback; MediaPipe is the primary tracker
 whisper = ["faster-whisper>=1.0"]
 google = ["google-api-python-client>=2.120", "google-auth>=2.29", "google-auth-oauthlib>=1.2"]
 postgres = ["psycopg[binary]>=3.1"]
@@ -36,7 +40,7 @@ clipflow-demo = "clipflow.demo:main"
 include = ["clipflow*"]
 
 [tool.setuptools.package-data]
-clipflow = ["static/*.html"]
+clipflow = ["dashboard/*.html", "prompts/*.md", "policies/*.yaml", "migrations/*.py", "migrations/versions/*.py", "alembic.ini"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

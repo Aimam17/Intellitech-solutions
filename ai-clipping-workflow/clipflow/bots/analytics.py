@@ -150,3 +150,20 @@ def daily_report(ctx: JobContext) -> dict:
                             allocations=sv.allocations)
     ctx.audit("report.daily", approved=report["approved_clips"], cost=report["tech_cost_usd"])
     return report
+
+
+@job("analytics.weekly_strategy", BOT, essential=False)
+def weekly_strategy(ctx: JobContext) -> dict:
+    """Advisory memo from a higher-capability model, only when configured and there is enough data."""
+    model = ctx.llm.strategy()
+    pubs = ctx.session.scalar(select(func.count()).select_from(Publication).where(
+        Publication.published_at >= utcnow() - timedelta(days=7))) or 0
+    if model is None:
+        return {"skipped": "no strategy model configured"}
+    if pubs < ctx.settings.strategy_min_publications:
+        return {"skipped": f"only {pubs} publications this week (< {ctx.settings.strategy_min_publications})"}
+    report = build_report(ctx.session, days=7)
+    memo = model.memo(report)
+    ctx.review_task("strategy_memo", "Weekly strategy memo (advisory)", "report", None, memo=memo)
+    ctx.audit("report.weekly_memo", model=f"{model.name}:{model.model}", publications=pubs)
+    return {"memo": memo}

@@ -1,0 +1,60 @@
+groups:
+  - name: clipflow
+    rules:
+      - alert: ClipflowApiDown
+        expr: up{job="clipflow"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "clipflow API is not answering /metrics" }
+
+      - alert: DeadLetterJobs
+        expr: sum(clipflow_jobs{status="dead"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} job(s) in the dead-letter queue; replay or fix from the dashboard" }
+
+      - alert: QueueBacklog
+        expr: clipflow_job_oldest_due_seconds > 900
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Jobs have waited over 15 minutes: workers down or overloaded" }
+
+      - alert: GpuWorkWaiting
+        expr: clipflow_gpu_tasks{status="pending"} > 0
+        for: 30m
+        labels: { severity: warning }
+        annotations: { summary: "GPU tasks waiting 30+ minutes: check the agent / RunPod pod" }
+
+      - alert: BudgetAbove80Percent
+        expr: clipflow_budget_spent_usd / clipflow_budget_cap_usd > 0.8
+        labels: { severity: warning }
+        annotations: { summary: "Technology spend is above 80% of the monthly cap" }
+
+      - alert: BudgetExhausted
+        expr: clipflow_budget_paused == 1
+        labels: { severity: critical }
+        annotations: { summary: "Monthly technology budget exhausted: nonessential work paused" }
+
+      - alert: KillSwitchOn
+        expr: clipflow_kill_switch == 1
+        for: 1m
+        labels: { severity: info }
+        annotations: { summary: "Global kill switch is on: publishing is held" }
+
+      - alert: ReviewBacklog
+        expr: clipflow_clips_awaiting_review > 20
+        for: 1h
+        labels: { severity: info }
+        annotations: { summary: "{{ $value }} clips waiting for an editor" }
+
+      - alert: ApprovalRateBelowTarget
+        expr: clipflow_approval_rate_7d < 0.8 and clipflow_approval_rate_7d > 0
+        for: 6h
+        labels: { severity: info }
+        annotations: { summary: "7-day approval rate {{ $value | humanizePercentage }} is below the 80% benchmark gate" }
+
+      - alert: CostPerClipAboveTarget
+        expr: clipflow_cost_per_approved_clip_7d > 1
+        for: 6h
+        labels: { severity: info }
+        annotations: { summary: "7-day technical cost per approved clip ${{ $value }} is above the $1 target" }

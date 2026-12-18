@@ -9,7 +9,7 @@ from __future__ import annotations
 from sqlalchemy import select
 
 from clipflow.integrations.publishers import AmbiguousResponse, UploadRequest, publisher_for
-from clipflow.shared import rights
+from clipflow.shared import licensing as rights
 from clipflow.shared.models import (
     Account,
     Brand,
@@ -56,28 +56,34 @@ def publish(ctx: JobContext) -> dict:
     publisher = publisher_for(acct.platform, acct.id, ctx.settings) if acct.publish_mode == "api" else None
     if publisher is None:
         pub.state = "manual_pending"
+        from clipflow.integrations.tiktok import export_package
+
+        pkg = export_package(storage_key=clip.storage_key, title=clip.title, description=clip.description,
+                             hashtags=clip.hashtags, disclosure=clip.disclosure, duration_s=clip.duration_s)
         ctx.review_task("manual_upload", f"Upload to {acct.platform} @{acct.handle}: {clip.title}", "publication", pub.id,
-                        storage_key=clip.storage_key, clip_title=clip.title, description=clip.description,
-                        hashtags=clip.hashtags, disclosure=clip.disclosure)
+                        **pkg.as_dict())
         ctx.audit("publication.manual_queue", "publication", pub.id, platform=acct.platform)
         return {"state": "manual_pending"}
 
     reference = f"cf-{pub.id}"
+    tags = [h.lstrip("#") for h in clip.hashtags]
+    req = UploadRequest(reference=reference, path=ctx.storage.local_path(clip.storage_key), title=clip.title,
+                        description=clip.description + ("\n\n" + " ".join(clip.hashtags) if clip.hashtags else ""),
+                        tags=tags, paid_promotion=bool(clip.disclosure), privacy=ctx.settings.youtube_privacy,
+                        media_url=ctx.storage.presigned_get(clip.storage_key, 3600))
     if pub.attempts > 0:  # a previous attempt may have succeeded without us hearing back
-        found = publisher.find_by_reference(reference)
+        found = publisher.reconcile(reference, dict(pub.progress or {}), req)
         if found:
             _mark_published(ctx, pub, found.platform_id, found.url)
             ctx.dispatch("publishing.verify", {"publication_id": pub.id}, key=f"verify:{pub.id}", delay_s=60)
             return {"state": "published", "reconciled": True}
     pub.attempts += 1
     pub.state = "submitting"
-    tags = [h.lstrip("#") for h in clip.hashtags]
-    req = UploadRequest(reference=reference, path=ctx.storage.local_path(clip.storage_key), title=clip.title,
-                        description=clip.description + ("\n\n" + " ".join(clip.hashtags) if clip.hashtags else ""),
-                        tags=tags, paid_promotion=bool(clip.disclosure))
+    progress = dict(pub.progress or {})
     try:
-        res = publisher.upload(req)
+        res = publisher.upload(req, progress)
     except AmbiguousResponse as e:
+        pub.progress = progress  # keep intermediate ids (e.g. Instagram container) for reconciliation
         pub.last_error = f"ambiguous: {e}"
         raise Reschedule(120, "ambiguous upload response; will reconcile before retrying", keep_changes=True) from e
     _mark_published(ctx, pub, res.platform_id, res.url)

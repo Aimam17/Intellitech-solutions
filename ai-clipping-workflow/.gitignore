@@ -15,3 +15,9 @@ data/
 client_secret*.json
 *token*.json
 *.mp4
+monitoring/secrets/*
+!monitoring/secrets/.gitkeep
+!monitoring/secrets/*.enc
+deploy/secrets/*.plain
+infrastructure/terraform/*/terraform.tfvars
+benchmark_results.json

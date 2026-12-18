@@ -9,9 +9,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
-from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,11 +20,13 @@ from clipflow.bots import analytics as analytics_bot
 from clipflow.bots import campaign as campaign_bot
 from clipflow.bots import production, publishing
 from clipflow.engines import rendering
+from clipflow.gpu_api import router as gpu_router
 from clipflow.integrations import twitch
 from clipflow.integrations.storage import sha256_file, storage_for
-from clipflow.shared import audit, budget, rights
+from clipflow.shared import audit, budget, policies
+from clipflow.shared import licensing as rights
 from clipflow.shared.config import get_settings
-from clipflow.shared.db import get_session, init_db
+from clipflow.shared.database import get_session, init_db
 from clipflow.shared.models import (
     Account,
     Brand,
@@ -49,13 +50,25 @@ from clipflow.shared.models import (
     utcnow,
 )
 from clipflow.shared.queue import configure_celery, dispatch
+from clipflow.shared.schemas import (
+    AccountIn,
+    AccountPatch,
+    BrandIn,
+    CampaignIn,
+    CampaignPatch,
+    CostIn,
+    CreatorIn,
+    DisputeIn,
+    KillSwitch,
+    ManualConfirm,
+    MetricIn,
+    PayoutIn,
+    ReviewIn,
+    RightIn,
+    SubmissionPatch,
+)
+from clipflow.shared.security import require_api_key
 from clipflow.shared.states import InvalidTransition, transition
-
-
-def require_key(x_api_key: str | None = Header(default=None)) -> None:
-    expected = get_settings().api_key
-    if expected and x_api_key != expected:
-        raise HTTPException(401, "invalid API key")
 
 
 @asynccontextmanager
@@ -66,7 +79,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="clipflow control API", version="0.1.0", lifespan=lifespan)
-api = APIRouter(dependencies=[Depends(require_key)])
+api = APIRouter(dependencies=[Depends(require_api_key)])
 
 
 def get(s: Session, model, id_: str, what: str):
@@ -85,12 +98,6 @@ def row(obj, *fields) -> dict:
 
 
 # ------------------------------------------------------------------ brands, accounts, creators, rights
-class BrandIn(BaseModel):
-    name: str
-    slug: str = Field(pattern=r"^[a-z0-9-]{2,60}$")
-    tags: list[str]
-    active: bool = False
-    monetized: bool = True
 
 
 @api.post("/brands", status_code=201)
@@ -118,41 +125,27 @@ def list_brands(s: Session = Depends(get_session)):
     return [row(b, "id", "name", "slug", "tags", "active", "monetized") for b in s.scalars(select(Brand))]
 
 
-class AccountIn(BaseModel):
-    brand_id: str
-    platform: str = Field(pattern=r"^(youtube|tiktok|instagram|facebook)$")
-    handle: str
-    publish_mode: str = Field(default="manual", pattern=r"^(api|scheduler|manual)$")
-    authorized: bool = False
-    daily_limit: int = 3
-    credentials_ref: str | None = None
-    format_rules: dict = {"max_seconds": 60}
-
-
 @api.post("/accounts", status_code=201)
 def create_account(a: AccountIn, s: Session = Depends(get_session)):
     get(s, Brand, a.brand_id, "brand")
-    if a.platform == "tiktok" and a.publish_mode == "api":
-        raise HTTPException(400, "TikTok starts as a manual or approved-scheduler queue (Direct Post excludes internal tools)")
-    acct = Account(**a.model_dump())
+    rules = policies.platform(a.platform)
+    if a.publish_mode not in rules.get("allowed_publish_modes", ["manual"]):
+        raise HTTPException(400, f"{a.platform} allows publish modes {rules.get('allowed_publish_modes')} under current policy")
+    data = a.model_dump()
+    data["format_rules"] = {"max_seconds": rules.get("default_max_seconds", 60), **(a.format_rules or {})}
+    acct = Account(**data)
     s.add(acct)
     s.flush()
     audit.record(s, "user:api", "account.created", "account", acct.id, platform=acct.platform, mode=acct.publish_mode)
     return row(acct, "id", "brand_id", "platform", "handle", "publish_mode", "authorized", "kill_switch", "daily_limit")
 
 
-class AccountPatch(BaseModel):
-    authorized: bool | None = None
-    kill_switch: bool | None = None
-    daily_limit: int | None = None
-    publish_mode: str | None = Field(default=None, pattern=r"^(api|scheduler|manual)$")
-    by: str
-
-
 @api.patch("/accounts/{account_id}")
 def update_account(account_id: str, p: AccountPatch, s: Session = Depends(get_session)):
     acct = get(s, Account, account_id, "account")
     changes = p.model_dump(exclude_none=True, exclude={"by"})
+    if "publish_mode" in changes and changes["publish_mode"] not in policies.platform(acct.platform).get("allowed_publish_modes", []):
+        raise HTTPException(400, f"{acct.platform} does not allow publish mode {changes['publish_mode']} under current policy")
     for k, v in changes.items():
         setattr(acct, k, v)
     audit.record(s, f"user:{p.by}", "account.updated", "account", acct.id, **changes)
@@ -163,16 +156,6 @@ def update_account(account_id: str, p: AccountPatch, s: Session = Depends(get_se
 def list_accounts(s: Session = Depends(get_session)):
     return [row(a, "id", "brand_id", "platform", "handle", "publish_mode", "authorized", "kill_switch", "daily_limit")
             for a in s.scalars(select(Account))]
-
-
-class CreatorIn(BaseModel):
-    name: str
-    status: str = "watchlist"
-    twitch_user_id: str | None = None
-    kick_channel: str | None = None
-    youtube_channel_id: str | None = None
-    tags: list[str] = []
-    notes: str | None = None
 
 
 @api.post("/creators", status_code=201)
@@ -188,22 +171,6 @@ def list_creators(s: Session = Depends(get_session)):
     return [row(c, "id", "name", "status", "tags", "twitch_user_id") for c in s.scalars(select(Creator))]
 
 
-class RightIn(BaseModel):
-    creator_id: str
-    platforms: list[str]
-    commercial_use: bool = False
-    campaign_use: bool = False
-    ai_editing_allowed: bool = True
-    third_party_clearances: list[str] = []
-    starts_on: date
-    expires_on: date | None = None
-    evidence_ref: str = Field(min_length=3, description="Where the signed agreement is stored")
-    evidence_sha256: str | None = None
-    royalty_pct: Decimal = Decimal("0")
-    restrictions: dict = {}
-    recorded_by: str
-
-
 @api.post("/rights", status_code=201)
 def create_right(r: RightIn, s: Session = Depends(get_session)):
     creator = get(s, Creator, r.creator_id, "creator")
@@ -214,11 +181,6 @@ def create_right(r: RightIn, s: Session = Depends(get_session)):
     audit.record(s, f"user:{r.recorded_by}", "rights.recorded", "right", right.id, creator_id=creator.id,
                  platforms=r.platforms, commercial=r.commercial_use, campaign=r.campaign_use, evidence=r.evidence_ref)
     return row(right, "id", "creator_id", "platforms", "commercial_use", "campaign_use", "starts_on", "expires_on", "status")
-
-
-class DisputeIn(BaseModel):
-    by: str
-    claim: str
 
 
 @api.post("/rights/{right_id}/dispute")
@@ -344,14 +306,6 @@ def clip_video(clip_id: str, s: Session = Depends(get_session)):
     return FileResponse(storage_for(get_settings()).local_path(c.storage_key), media_type="video/mp4")
 
 
-class ReviewIn(BaseModel):
-    reviewer: str
-    approve: bool
-    checks: dict = Field(default_factory=dict, description="context_ok, quote_verified, rights_ok must be true to approve")
-    notes: str | None = None
-    review_seconds: int | None = None
-
-
 @api.post("/clips/{clip_id}/review")
 def review_clip(clip_id: str, r: ReviewIn, s: Session = Depends(get_session)):
     c = get(s, RenderedClip, clip_id, "clip")
@@ -373,12 +327,6 @@ def list_publications(state: str | None = None, s: Session = Depends(get_session
                 "last_error", "published_at") for p in s.scalars(stmt.limit(500))]
 
 
-class ManualConfirm(BaseModel):
-    url: str
-    platform_id: str | None = None
-    by: str
-
-
 @api.post("/publications/{pub_id}/manual-confirm")
 def manual_confirm(pub_id: str, m: ManualConfirm, s: Session = Depends(get_session)):
     p = get(s, Publication, pub_id, "publication")
@@ -387,16 +335,6 @@ def manual_confirm(pub_id: str, m: ManualConfirm, s: Session = Depends(get_sessi
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
     return {"state": p.state}
-
-
-class MetricIn(BaseModel):
-    age_bucket: str = Field(pattern=r"^(1h|6h|24h|72h|7d)$")
-    views: int | None = None
-    likes: int | None = None
-    comments: int | None = None
-    shares: int | None = None
-    follows: int | None = None
-    avg_view_pct: float | None = None
 
 
 @api.post("/publications/{pub_id}/metrics", status_code=201)
@@ -419,24 +357,6 @@ def takedown(pub_id: str, by: str, reason: str, s: Session = Depends(get_session
 
 
 # ------------------------------------------------------------------ campaigns
-class CampaignIn(BaseModel):
-    name: str
-    marketplace: str
-    external_ref: str | None = None
-    creator_id: str | None = None
-    platforms: list[str] = []
-    regions: list[str] = []
-    ai_editing_allowed: bool = False
-    disclosure_text: str | None = None
-    brief: dict = {}
-    rate_per_1k: Decimal
-    fee_pct: Decimal = Decimal("0")
-    per_post_cap: Decimal | None = None
-    budget_total: Decimal | None = None
-    min_payout: Decimal | None = None
-    validation_days: int = 7
-    payment_method: str | None = None
-    auto_submit_permitted: bool = False
 
 
 @api.post("/campaigns", status_code=201)
@@ -445,12 +365,6 @@ def create_campaign(c: CampaignIn, s: Session = Depends(get_session)):
     s.add(camp)
     s.flush()
     return row(camp, "id", "name", "status")
-
-
-class CampaignPatch(BaseModel):
-    status: str | None = Field(default=None, pattern=r"^(discovered|reviewed|enrolled|paused|closed)$")
-    terms_checked_on: date | None = None
-    by: str
 
 
 @api.patch("/campaigns/{camp_id}")
@@ -470,13 +384,6 @@ def list_campaigns(s: Session = Depends(get_session)):
             for c in s.scalars(select(Campaign))]
 
 
-class SubmissionPatch(BaseModel):
-    status: str = Field(pattern=r"^(submitted|approved|rejected|settled)$")
-    verified_views: int | None = None
-    rejection_reason: str | None = None
-    by: str
-
-
 @api.patch("/submissions/{sub_id}")
 def update_submission(sub_id: str, p: SubmissionPatch, s: Session = Depends(get_session)):
     sub = get(s, Submission, sub_id, "submission")
@@ -489,12 +396,6 @@ def update_submission(sub_id: str, p: SubmissionPatch, s: Session = Depends(get_
         sub.rejection_reason = p.rejection_reason
     audit.record(s, f"user:{p.by}", "submission.updated", "submission", sub.id, status=p.status, views=p.verified_views)
     return row(sub, "id", "status", "verified_views", "rejection_reason")
-
-
-class PayoutIn(BaseModel):
-    amount: Decimal
-    received_on: date
-    reference: str | None = None
 
 
 @api.post("/campaigns/{camp_id}/payouts", status_code=201)
@@ -524,12 +425,6 @@ def close_task(task_id: str, status: str, by: str, s: Session = Depends(get_sess
     return {"id": t.id, "status": t.status}
 
 
-class KillSwitch(BaseModel):
-    enabled: bool
-    reason: str
-    by: str
-
-
 @api.post("/kill-switch")
 def kill_switch(k: KillSwitch, s: Session = Depends(get_session)):
     f = s.get(SystemFlag, "kill_switch") or SystemFlag(name="kill_switch")
@@ -542,12 +437,6 @@ def kill_switch(k: KillSwitch, s: Session = Depends(get_session)):
 @api.get("/budget")
 def get_budget(s: Session = Depends(get_session)):
     return budget.status(s)
-
-
-class CostIn(BaseModel):
-    category: str = Field(pattern=r"^(vps|gpu|ai_api|storage|tools|domain|other)$")
-    amount: Decimal
-    note: str | None = None
 
 
 @api.post("/costs", status_code=201)
@@ -655,9 +544,71 @@ def health():
     return {"ok": True}
 
 
+@app.get("/ready")
+def ready():
+    """Readiness: database reachable and migrated, broker reachable (celery mode), storage writable."""
+    import tempfile as _tf
+
+    from sqlalchemy import text
+
+    from clipflow.shared.database import get_engine
+
+    checks, ok = {}, True
+    settings = get_settings()
+    try:
+        with get_engine().connect() as conn:
+            conn.execute(text("select 1"))
+            if not settings.auto_create_schema:
+                from alembic.config import Config
+                from alembic.migration import MigrationContext
+                from alembic.script import ScriptDirectory
+
+                cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
+                cfg.set_main_option("script_location", str(Path(__file__).resolve().parent / "migrations"))
+                head = ScriptDirectory.from_config(cfg).get_current_head()
+                current = MigrationContext.configure(conn).get_current_revision()
+                checks["migrations"] = "ok" if current == head else f"at {current}, head is {head}"
+                ok &= current == head
+        checks["database"] = "ok"
+    except Exception as e:  # noqa: BLE001
+        checks["database"], ok = f"error: {type(e).__name__}", False
+    if settings.queue_mode == "celery":
+        try:
+            import redis
+
+            redis.Redis.from_url(settings.broker_url, socket_timeout=2).ping()
+            checks["broker"] = "ok"
+        except Exception as e:  # noqa: BLE001
+            checks["broker"], ok = f"error: {type(e).__name__}", False
+    try:
+        with _tf.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
+            fh.write("ready")
+        st = storage_for(settings)
+        st.put_file("work/_ready_probe.txt", fh.name)
+        st.delete("work/_ready_probe.txt")
+        Path(fh.name).unlink(missing_ok=True)
+        checks["storage"] = "ok"
+    except Exception as e:  # noqa: BLE001
+        checks["storage"], ok = f"error: {type(e).__name__}", False
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse({"ready": ok, "checks": checks}, status_code=200 if ok else 503)
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    """Prometheus scrape target. Internal network only (not routed by Caddy)."""
+    from fastapi.responses import Response
+
+    from clipflow import metrics as m
+
+    return Response(m.render(), media_type="text/plain; version=0.0.4")
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def dashboard():
-    return (Path(__file__).parent / "static" / "dashboard.html").read_text()
+    return (Path(__file__).parent / "dashboard" / "index.html").read_text()
 
 
 app.include_router(api, prefix="/api")
+app.include_router(gpu_router)

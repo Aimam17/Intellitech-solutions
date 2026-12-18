@@ -1,6 +1,6 @@
 """Replaceable highlight engine (proposal section 07) and the benchmark gate used to choose one.
 
-The built-in engine wraps ``event_detection``. Other engines (OpenShorts, Chopify, AutoClip or a commercial
+The built-in engine wraps ``highlight_detection``. Other engines (OpenShorts, Chopify, AutoClip or a commercial
 baseline) plug in behind ``HighlightEngine``. No engine is adopted until ``benchmark`` says so on 20
 authorized, labeled sources.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from clipflow.engines import event_detection
+from clipflow.engines import highlight_detection
 
 
 @dataclass
@@ -29,30 +29,73 @@ class HighlightEngine(ABC):
 
 
 class BuiltinEngine(HighlightEngine):
-    name = "builtin-" + event_detection.DETECTOR_VERSION
+    name = "builtin-" + highlight_detection.DETECTOR_VERSION
 
     def propose(self, media_path, segments, duration_s, chat=None, audio=None):
-        evs = event_detection.detect(segments=segments, duration_s=duration_s, audio=audio, chat=chat)
+        evs = highlight_detection.detect(segments=segments, duration_s=duration_s, audio=audio, chat=chat)
         return [Interval(e.context_start_s, e.end_s, e.confidence) for e in evs]
 
 
-class HttpEngine(HighlightEngine):
-    """Adapter for a self-hosted engine with an HTTP API (e.g. OpenShorts). The request/response mapping must be
-    confirmed against the engine's current API during the benchmark; this is the integration seam, not a
-    tested client."""
+class OpenShortsEngine(HighlightEngine):
+    """Self-hosted OpenShorts (github.com/mutonby/openshorts, MIT core) as a benchmark or replacement engine.
 
-    name = "http"
+    Uses its documented agent flow: POST /api/uploads to reserve a slot, PUT the raw video to the returned
+    upload_url, POST /api/process with the upload_id, then poll GET /api/status/{job_id} until it completes and
+    read result.clips[*].start/end. Only authorized footage is ever sent; ``acknowledged`` is OpenShorts' own
+    rights acknowledgement. Its moment picker needs a Gemini key (X-Gemini-Key) or an OpenAI-compatible local
+    server (LLM_BASE_URL, e.g. Ollama) configured on the OpenShorts side.
+    """
 
-    def __init__(self, base_url: str, path: str = "/api/highlights"):
-        self.base_url, self.path = base_url.rstrip("/"), path
+    name = "openshorts"
 
-    def propose(self, media_path, segments, duration_s, chat=None, audio=None):
+    def __init__(self, base_url: str, *, api_key: str | None = None, gemini_key: str | None = None,
+                 min_s: int = 15, max_s: int = 60, poll_s: float = 5.0, timeout_s: float = 3600, http=None):
         import httpx
 
+        self.base = base_url.rstrip("/")
+        self.http = http or httpx.Client(timeout=httpx.Timeout(60, read=600))
+        self.headers = {}
+        if api_key:
+            self.headers["Authorization"] = f"Bearer {api_key}"
+        if gemini_key:
+            self.headers["X-Gemini-Key"] = gemini_key
+        self.min_s, self.max_s, self.poll_s, self.timeout_s = min_s, max_s, poll_s, timeout_s
+
+    def propose(self, media_path, segments, duration_s, chat=None, audio=None):
+        import time
+        from pathlib import Path
+
+        slot = self.http.post(f"{self.base}/api/uploads", json={"filename": Path(media_path).name}, headers=self.headers)
+        slot.raise_for_status()
+        slot = slot.json()
         with open(media_path, "rb") as fh:
-            r = httpx.post(self.base_url + self.path, files={"file": fh}, timeout=600)
-        r.raise_for_status()
-        return [Interval(float(h["start"]), float(h["end"]), float(h.get("score", 1))) for h in r.json().get("highlights", [])]
+            self.http.put(slot["upload_url"], content=fh.read(), headers=self.headers).raise_for_status()
+        job = self.http.post(f"{self.base}/api/process", headers=self.headers, json={
+            "upload_id": slot["upload_id"], "acknowledged": True, "clip_min_seconds": self.min_s,
+            "clip_max_seconds": self.max_s, "auto_hook": False})
+        job.raise_for_status()
+        job_id = job.json()["job_id"]
+        waited = 0.0
+        while True:
+            st = self.http.get(f"{self.base}/api/status/{job_id}", headers=self.headers)
+            st.raise_for_status()
+            st = st.json()
+            if st["status"] in ("completed", "done"):
+                break
+            if st["status"] in ("failed", "error", "cancelled"):
+                raise RuntimeError(f"OpenShorts job {job_id} {st['status']}: {(st.get('logs') or [''])[-1]}")
+            if waited >= self.timeout_s:
+                raise TimeoutError(f"OpenShorts job {job_id} still {st['status']} after {waited:.0f}s")
+            time.sleep(self.poll_s)
+            waited += self.poll_s
+        clips = ((st.get("result") or {}).get("clips")) or []
+        out = []
+        for i, c in enumerate(clips):
+            start, end = c.get("start", c.get("start_time")), c.get("end", c.get("end_time"))
+            if start is None or end is None:
+                continue
+            out.append(Interval(float(start), float(end), confidence=1.0 - i / max(len(clips), 1)))  # ranked best-first
+        return out
 
 
 def iou(a: Interval, b: Interval) -> float:

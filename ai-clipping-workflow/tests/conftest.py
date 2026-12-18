@@ -1,12 +1,14 @@
 import json
+import os
 import subprocess
 from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
+import clipflow.bots  # noqa: F401  (registers job handlers)
 from clipflow.shared.config import get_settings
-from clipflow.shared.db import init_db
+from clipflow.shared.database import init_db
 
 TRANSCRIPT = [
     {"start": 0, "end": 6, "text": "okay chat we're walking down to the pier right now"},
@@ -28,15 +30,26 @@ def source_video(tmp_path_factory):
     return path
 
 
+PG_URL = os.environ.get("CLIPFLOW_TEST_DATABASE_URL")  # run the suite on PostgreSQL when set (CI does)
+
+
 @pytest.fixture(autouse=True)
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLIPFLOW_DATABASE_URL", f"sqlite:///{tmp_path}/t.db")
+    url = PG_URL or f"sqlite:///{tmp_path}/t.db"
+    monkeypatch.setenv("CLIPFLOW_DATABASE_URL", url)
     monkeypatch.setenv("CLIPFLOW_STORAGE_PATH", str(tmp_path / "media"))
     monkeypatch.setenv("CLIPFLOW_QUEUE_MODE", "inline")
     monkeypatch.setenv("CLIPFLOW_RETRY_BASE_SECONDS", "0")
     monkeypatch.setenv("CLIPFLOW_TWITCH_EVENTSUB_SECRET", "test-secret")
     get_settings.cache_clear()
-    init_db(f"sqlite:///{tmp_path}/t.db")
+    if PG_URL:
+        from clipflow.shared.database import Base, get_engine
+
+        engine = get_engine(url)
+        Base.metadata.drop_all(engine)
+        Base.metadata.create_all(engine)
+    else:
+        init_db(url)
     yield
     get_settings.cache_clear()
 

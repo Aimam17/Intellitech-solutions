@@ -6,7 +6,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from clipflow.integrations import publishers
-from clipflow.shared.db import session_scope
+from clipflow.shared.database import session_scope
 from clipflow.shared.models import Account, AuditLog, Publication, RenderedClip, utcnow
 from clipflow.shared.queue import drain
 from tests.conftest import APPROVE, ingest, setup_world
@@ -36,6 +36,8 @@ def test_full_pipeline(client, source_video):
 
     pubs = {p["account_id"]: p for p in client.get("/api/publications").json()}
     assert pubs[w["yt"]["id"]]["state"] == "verified" and pubs[w["yt"]["id"]]["url"].startswith("https://youtube.com/shorts/")
+    yt = publishers.publisher_for("youtube", w["yt"]["id"], __import__("clipflow.shared.config", fromlist=["x"]).get_settings())
+    assert next(iter(yt._load()["videos"].values()))["privacy"] == "private"   # private until pilot sign-off
     assert pubs[w["tt"]["id"]]["state"] == "manual_pending"  # TikTok: manual queue
     assert w["ig"]["id"] not in pubs  # Instagram access not verified: skipped
     tasks = {t["kind"] for t in client.get("/api/tasks").json()}
@@ -110,9 +112,9 @@ def test_ambiguous_upload_is_reconciled_not_duplicated(client, source_video, mon
     real_upload = publishers.FakeYouTube.upload
     calls = []
 
-    def flaky_upload(self, req):
+    def flaky_upload(self, req, progress=None):
         calls.append(req.reference)
-        real_upload(self, req)  # the platform accepted it...
+        real_upload(self, req, progress)  # the platform accepted it...
         raise publishers.AmbiguousResponse("connection reset")  # ...but we never heard back
 
     monkeypatch.setattr(publishers.FakeYouTube, "upload", flaky_upload)

@@ -1,0 +1,19 @@
+# Platform rules. Recheck against each platform's current terms before launch and when they change.
+version: 1
+platforms:
+  youtube:
+    allowed_publish_modes: [api, manual]
+    default_max_seconds: 60          # Shorts accept up to 3 minutes; brands start at 60
+    default_privacy: private          # uploads stay private until a person flips CLIPFLOW_YOUTUBE_PRIVACY
+  tiktok:
+    # Direct Post guidelines exclude internal-only upload utilities: manual or an approved scheduler only.
+    allowed_publish_modes: [manual, scheduler]
+    default_max_seconds: 60
+  instagram:
+    # Graph API publishing needs verified Meta access; manual until then.
+    allowed_publish_modes: [manual, api]
+    default_max_seconds: 90
+    requires_public_media_url: true
+  facebook:
+    allowed_publish_modes: [manual]
+    default_max_seconds: 90

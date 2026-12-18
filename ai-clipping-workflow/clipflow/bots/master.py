@@ -13,7 +13,8 @@ from sqlalchemy import func, select
 
 from clipflow.bots import campaign as campaign_bot
 from clipflow.engines import dedupe, scoring
-from clipflow.shared import budget, rights
+from clipflow.shared import budget
+from clipflow.shared import licensing as rights
 from clipflow.shared.models import (
     Account,
     Brand,
@@ -81,28 +82,24 @@ def route(ctx: JobContext) -> dict:
         return {"state": "blocked", "reasons": gate.reasons}
     transition(s, cand, "rights_verified", ctx.actor)
 
-    # Bounded model judgment (small model), validated before use.
-    a = ctx.llm.assess(creator=creator.name, excerpt=ev.transcript_excerpt,
-                       triggers=[t["kind"] for t in ev.triggers], tags=ev.tags)
-    cand.assessment = a.as_dict()
-    cand.model_version = a.model
+    # First pass on every event (local model or rule screen); review model only for the hard cases.
+    kw = dict(creator=creator.name, excerpt=ev.transcript_excerpt, triggers=[t["kind"] for t in ev.triggers], tags=ev.tags)
+    a = ctx.llm.first_pass(**kw)
 
     duration = ev.end_s - ev.context_start_s
     camp, contribution = campaign_bot.best_campaign(s, cand, right, ev.tags, duration, ctx.settings)
     cand.campaign_id = camp.id if camp else None
     cand.expected_contribution = contribution
 
-    chat_z = max((t.get("z", 0) for t in ev.triggers if t["kind"] == "chat_spike"), default=None)
-    similar = s.scalar(select(func.count()).select_from(ClipCandidate).where(
-        ClipCandidate.creator_id == cand.creator_id, ClipCandidate.id != cand.id,
-        ClipCandidate.created_at >= utcnow() - timedelta(hours=6)))
-    feats = scoring.build_features(
-        chat_z=chat_z, emotion=a.emotion, hook=a.hook_quality, stands_alone=a.stands_alone, confidence=ev.confidence,
-        contribution=contribution if camp else None,
-        contribution_target=Decimal(str(ctx.settings.contribution_target_usd)),
-        similar_candidates=similar, outperformance_ratio=(cand.features or {}).get("chat_peak_ratio"),
-        niche_percentile=None, age_hours=(utcnow() - ev.created_at).total_seconds() / 3600)
-    sc = scoring.score(feats, ctx.settings.score_high, ctx.settings.score_review)
+    sc, feats = _score(ctx, cand, ev, a, camp, contribution)
+    reason = ctx.llm.needs_review(a, sc.score)
+    if reason:
+        a = ctx.llm.escalate(a, **kw)
+        ctx.audit("candidate.escalated", "candidate", cand.id, reason=reason, prelim_score=sc.score,
+                  reviewed_by=a.reviewed_by)
+        sc, feats = _score(ctx, cand, ev, a, camp, contribution)
+    cand.assessment = a.as_dict()
+    cand.model_version = a.model if not a.reviewed_by else f"{a.model} + {a.reviewed_by}"
     cand.features = {**(cand.features or {}), **feats}
     cand.missing_features, cand.score, cand.score_breakdown, cand.priority = sc.missing, sc.score, sc.breakdown, sc.priority
     transition(s, cand, "scored", ctx.actor)
@@ -144,10 +141,26 @@ def route(ctx: JobContext) -> dict:
         transition(s, cand, "deferred", ctx.actor, f"daily capacity reached for {brand.slug} ({cand.lane})")
         return {"state": "deferred", "reason": "capacity"}
 
+    if ctx.llm.review is not None and not a.reviewed_by:  # titles for produced clips come from the review model
+        cand.assessment = {**cand.assessment, "title": ctx.llm.title(a, creator=creator.name, excerpt=ev.transcript_excerpt)}
     transition(s, cand, "queued", ctx.actor)
     ctx.dispatch("production.render", {"candidate_id": cand.id}, key=f"render:{cand.id}:1",
                  priority=2 if sc.priority == "high" else 4)
     return {"state": "queued", "score": sc.score, "priority": sc.priority, "brand": brand.slug, "lane": cand.lane}
+
+
+def _score(ctx: JobContext, cand: ClipCandidate, ev: Event, a, camp, contribution):
+    chat_z = max((t.get("z", 0) for t in ev.triggers if t["kind"] == "chat_spike"), default=None)
+    similar = ctx.session.scalar(select(func.count()).select_from(ClipCandidate).where(
+        ClipCandidate.creator_id == cand.creator_id, ClipCandidate.id != cand.id,
+        ClipCandidate.created_at >= utcnow() - timedelta(hours=6)))
+    feats = scoring.build_features(
+        chat_z=chat_z, emotion=a.emotion, hook=a.hook_quality, stands_alone=a.stands_alone, confidence=ev.confidence,
+        contribution=contribution if camp else None,
+        contribution_target=Decimal(str(ctx.settings.contribution_target_usd)),
+        similar_candidates=similar, outperformance_ratio=(cand.features or {}).get("chat_peak_ratio"),
+        niche_percentile=None, age_hours=(utcnow() - ev.created_at).total_seconds() / 3600)
+    return scoring.score(feats, ctx.settings.score_high, ctx.settings.score_review), feats
 
 
 def destination_reasons(s, clip: RenderedClip, cand: ClipCandidate, acct: Account, brand: Brand, tags: list[str],
@@ -246,3 +259,56 @@ def retention(ctx: JobContext) -> dict:
                 removed[prefix.rstrip("/")] += 1
     ctx.audit("retention.run", **removed)
     return removed
+
+
+@job("master.gpu_autoscale", BOT)
+def gpu_autoscale(ctx: JobContext) -> dict:
+    """Start the RunPod GPU pod when GPU work is waiting; stop it after it has been idle. Never leave a GPU on."""
+    from clipflow.integrations.runpod import RunPodClient
+    from clipflow.shared import gpu
+    from clipflow.shared.models import GpuSession
+
+    st = ctx.settings
+    if st.gpu_backend != "runpod":
+        return {"skipped": f"gpu_backend={st.gpu_backend}"}
+    if not (st.runpod_api_key and st.runpod_pod_id):
+        raise PolicyBlocked("CLIPFLOW_RUNPOD_API_KEY and CLIPFLOW_RUNPOD_POD_ID are required for gpu_backend=runpod")
+    rp = RunPodClient(st.runpod_api_key, st.runpod_api_url)
+    pod = rp.get_pod(st.runpod_pod_id)
+    status = pod.get("status")
+    waiting = gpu.outstanding(ctx.session)
+    session = ctx.session.scalar(select(GpuSession).where(GpuSession.stopped_at.is_(None)).order_by(GpuSession.id.desc()))
+    now = utcnow()
+
+    if waiting and status in ("EXITED", "ERROR", "TERMINATED", None):
+        if budget.paused(ctx.session):
+            ctx.review_task("gpu_blocked", f"{waiting} GPU task(s) waiting but the monthly budget is exhausted")
+            return {"action": "none", "reason": "budget exhausted", "waiting": waiting}
+        if status == "TERMINATED":
+            raise PolicyBlocked("RunPod pod is terminated; create a new pod and update CLIPFLOW_RUNPOD_POD_ID")
+        rp.action(st.runpod_pod_id, "start", stop_at=now + timedelta(minutes=st.runpod_max_session_minutes))
+        if session is None:
+            ctx.session.add(GpuSession(pod_id=st.runpod_pod_id, started_at=now,
+                                       hourly_usd=Decimal(str(pod.get("cost") or 0))))
+        ctx.audit("gpu.pod_started", "pod", st.runpod_pod_id, waiting=waiting)
+        return {"action": "start", "waiting": waiting}
+
+    if status == "RUNNING" and not waiting:
+        last = gpu.last_activity(ctx.session) or (session.started_at if session else now)
+        if now - last >= timedelta(minutes=st.runpod_idle_minutes):
+            rp.action(st.runpod_pod_id, "stop")
+            _close_session(ctx, session, now)
+            ctx.audit("gpu.pod_stopped", "pod", st.runpod_pod_id, idle_minutes=round((now - last).total_seconds() / 60, 1))
+            return {"action": "stop"}
+    if status in ("EXITED", "ERROR") and session is not None:  # stopped by its stopAt safety net or by hand
+        _close_session(ctx, session, now)
+    return {"action": "none", "status": status, "waiting": waiting}
+
+
+def _close_session(ctx: JobContext, session, now) -> None:
+    if session is None:
+        return
+    session.stopped_at = now
+    hours = Decimal(str((now - session.started_at).total_seconds() / 3600))
+    session.cost_usd = (hours * (session.hourly_usd or Decimal("0"))).quantize(Decimal("0.0001"))
+    budget.record_cost(ctx.session, "gpu", session.cost_usd, pod_id=session.pod_id, hours=str(hours.quantize(Decimal("0.01"))))

@@ -1,0 +1,28 @@
+#cloud-config
+hostname: ${hostname}
+users:
+  - name: deploy
+    groups: [docker]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+package_update: true
+package_upgrade: true
+packages: [ca-certificates, curl, git, age, unattended-upgrades, fail2ban]
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-clipflow.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - usermod -aG docker deploy
+  - curl -fsSL https://tailscale.com/install.sh | sh
+  - tailscale up --authkey='${tailscale_auth_key}' --ssh --hostname='${hostname}'
+  - curl -fsSL -o /usr/local/bin/sops https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64 && chmod +x /usr/local/bin/sops
+  - git clone ${repo_url} /opt/clipflow && chown -R deploy:deploy /opt/clipflow
+  - cp /opt/clipflow/ai-clipping-workflow/deploy/backup.cron /etc/cron.d/clipflow && chmod 644 /etc/cron.d/clipflow
+  - mkdir -p /home/deploy/.config/sops/age && chown -R deploy:deploy /home/deploy/.config
+  - systemctl restart ssh
+  - echo "Next - copy the age key to /home/deploy/.config/sops/age/keys.txt, then run deploy.sh" > /etc/motd

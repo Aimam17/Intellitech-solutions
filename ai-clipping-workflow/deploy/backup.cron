@@ -1,0 +1,3 @@
+# Installed by cloud-init to /etc/cron.d/clipflow. Daily database backup to R2 (backups/ keeps 30 days).
+15 4 * * * deploy cd /opt/clipflow/ai-clipping-workflow && docker compose exec -T api python -m clipflow.ops backup >> /var/log/clipflow-backup.log 2>&1
+45 4 * * * deploy cd /opt/clipflow/ai-clipping-workflow && docker compose exec -T api python -m clipflow.ops check-backup >> /var/log/clipflow-backup.log 2>&1

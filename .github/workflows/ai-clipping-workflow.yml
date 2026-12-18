@@ -10,35 +10,142 @@ on:
     paths:
       - "ai-clipping-workflow/**"
       - ".github/workflows/ai-clipping-workflow.yml"
+  workflow_dispatch:
+    inputs:
+      build_gpu_image:
+        description: "Also build and push the GPU worker image"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: ai-clipping-workflow
+
 jobs:
   test:
+    name: test (${{ matrix.db }})
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ai-clipping-workflow
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: clipflow_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PG_URL: postgresql+psycopg://postgres:ci@localhost:5432/clipflow_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
-      - run: pip install -e ".[dev]"
-      - run: ruff check clipflow tests
-      - run: pytest -q
-      - run: python -m clipflow.demo
+      - name: MediaPipe face model
+        run: |
+          mkdir -p /tmp/models
+          curl -fsSL -o /tmp/models/blaze_face_short_range.tflite \
+            https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite
+      - run: pip install -e ".[dev,postgres]"
+      - run: ruff check clipflow tests scripts
+      - name: Migrations apply, match the models, and roll back
+        if: matrix.db == 'postgres'
+        env:
+          CLIPFLOW_DATABASE_URL: ${{ env.PG_URL }}
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
+          alembic upgrade head
+      - name: Tests
+        env:
+          CLIPFLOW_MEDIAPIPE_FACE_MODEL: /tmp/models/blaze_face_short_range.tflite
+          CLIPFLOW_TEST_DATABASE_URL: ${{ matrix.db == 'postgres' && env.PG_URL || '' }}
+        run: pytest -q -rs
+      - name: Demo
+        if: matrix.db == 'sqlite'
+        run: python -m clipflow.demo
+
+  monitoring-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: promtool and amtool
+        run: |
+          docker run --rm -v "$PWD/monitoring:/m" --entrypoint promtool prom/prometheus check rules /m/alerts.yml
+          docker run --rm -v "$PWD/monitoring:/etc/prometheus" --entrypoint promtool prom/prometheus \
+            check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/monitoring:/m" --entrypoint amtool prom/alertmanager check-config /m/alertmanager.yml
+          python3 -c "import json; json.load(open('monitoring/grafana/dashboards/clipflow.json'))"
+      - name: Compose file
+        run: |
+          printf 'POSTGRES_PASSWORD=x\nGRAFANA_ADMIN_PASSWORD=x\nCLIPFLOW_DOMAIN=example.com\n' > .env
+          docker compose config --quiet
 
   terraform:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        module: [hetzner-r2, aws-s3]
     defaults:
       run:
-        working-directory: ai-clipping-workflow/infrastructure/terraform
+        working-directory: ai-clipping-workflow/infrastructure/terraform/${{ matrix.module }}
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
       - run: terraform fmt -check
       - run: terraform init -backend=false
       - run: terraform validate
+
+  image:
+    needs: [test, monitoring-config]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Control plane image
+        uses: docker/build-push-action@v6
+        with:
+          context: ai-clipping-workflow
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/aimam17/clipflow:${{ github.sha }}
+            ghcr.io/aimam17/clipflow:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Image boots and serves /health
+        if: github.event_name != 'pull_request'
+        working-directory: .
+        run: |
+          docker run -d --name cf -p 8000:8000 -e CLIPFLOW_DATABASE_URL=sqlite:////tmp/c.db -e CLIPFLOW_STORAGE_PATH=/tmp/m ghcr.io/aimam17/clipflow:${{ github.sha }}
+          for i in $(seq 1 30); do curl -fsS localhost:8000/ready && break; sleep 2; done
+          curl -fsS localhost:8000/ready
+          docker exec cf python -c "import mediapipe, cv2; print('mediapipe', mediapipe.__version__)"
+          docker exec cf test -s /opt/models/blaze_face_short_range.tflite
+      - name: GPU worker image
+        if: github.event_name == 'workflow_dispatch' && inputs.build_gpu_image
+        uses: docker/build-push-action@v6
+        with:
+          context: ai-clipping-workflow
+          file: ai-clipping-workflow/Dockerfile.gpu
+          push: true
+          tags: |
+            ghcr.io/aimam17/clipflow-gpu:${{ github.sha }}
+            ghcr.io/aimam17/clipflow-gpu:latest

@@ -1,0 +1,12 @@
+# Sends every alert to one webhook (Slack/Discord-compatible relay, ntfy, etc.).
+# Put the URL in monitoring/secrets/alert_webhook_url (decrypted from SOPS on the server).
+route:
+  receiver: team
+  group_by: [alertname]
+  group_wait: 30s
+  repeat_interval: 4h
+receivers:
+  - name: team
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/alert_webhook_url
+        send_resolved: true

@@ -38,6 +38,13 @@ class Storage(ABC):
     @abstractmethod
     def list(self, prefix: str) -> list[tuple[str, datetime]]: ...
 
+    def presigned_get(self, key: str, expires_s: int = 3600) -> str | None:
+        """Time-limited URL for reading the object, or None when the backend cannot issue one (local disk)."""
+        return None
+
+    def presigned_put(self, key: str, expires_s: int = 3600) -> str | None:
+        return None
+
 
 class LocalStorage(Storage):
     def __init__(self, root: str):
@@ -81,10 +88,11 @@ class S3Storage(Storage):
         import boto3
 
         self.s3 = boto3.client("s3", endpoint_url=endpoint_url)
-        self.bucket = bucket
+        self.bucket, self.endpoint_url = bucket, endpoint_url
 
     def put_file(self, key, path):
-        self.s3.upload_file(path, self.bucket, key, ExtraArgs={"ServerSideEncryption": "AES256"})
+        extra = {} if self.endpoint_url else {"ServerSideEncryption": "AES256"}  # R2 always encrypts at rest
+        self.s3.upload_file(path, self.bucket, key, ExtraArgs=extra)
         return key
 
     def local_path(self, key):
@@ -94,6 +102,12 @@ class S3Storage(Storage):
 
     def delete(self, key):
         self.s3.delete_object(Bucket=self.bucket, Key=key)
+
+    def presigned_get(self, key, expires_s=3600):
+        return self.s3.generate_presigned_url("get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=expires_s)
+
+    def presigned_put(self, key, expires_s=3600):
+        return self.s3.generate_presigned_url("put_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=expires_s)
 
     def list(self, prefix):
         out = []

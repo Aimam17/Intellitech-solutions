@@ -9,10 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
+from clipflow.shared import policies
 from clipflow.shared.models import ContentRight
-
-GTA_TAGS = {"gta", "gta6", "gta-vi", "gta5", "gta-v", "rockstar"}
-GTA_CLEARANCE = "rockstar_gta_commercial"
 
 
 @dataclass
@@ -48,7 +46,9 @@ def check(right: ContentRight | None, *, on: date | None = None, platform: str |
         reasons.append("license does not cover paid campaigns")
     if ai_editing and not right.ai_editing_allowed:
         reasons.append("license does not allow AI-assisted editing")
-    if tags and GTA_TAGS & {t.lower() for t in tags} and (commercial or campaign):
-        if GTA_CLEARANCE not in (right.third_party_clearances or []):
-            reasons.append("GTA footage needs commercial rights clearance before any monetized use")
+    if tags and (commercial or campaign):
+        lowered = {t.lower() for t in tags}
+        for ip in policies.editorial().get("third_party_ip", []):
+            if lowered & set(ip["tags"]) and ip["clearance"] not in (right.third_party_clearances or []):
+                reasons.append(f"{ip['name']} footage needs commercial rights clearance before any monetized use")
     return RightsDecision(not reasons, reasons)

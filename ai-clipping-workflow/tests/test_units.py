@@ -4,10 +4,10 @@ from decimal import Decimal
 import pytest
 
 from clipflow.engines import dedupe, scoring
-from clipflow.engines import event_detection as ed
+from clipflow.engines import highlight_detection as ed
 from clipflow.engines.clipping_adapter import Interval, benchmark
 from clipflow.integrations.llm import verify_title
-from clipflow.shared import rights
+from clipflow.shared import licensing as rights
 from clipflow.shared.models import ClipCandidate, ContentRight
 from clipflow.shared.states import InvalidTransition, transition
 

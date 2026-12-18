@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import tempfile
 from decimal import Decimal
-from pathlib import Path
 
 from sqlalchemy import select
 
-from clipflow.engines import dedupe, rendering
-from clipflow.shared import budget, rights
+from clipflow.engines import production_task
+from clipflow.shared import budget, gpu, policies
+from clipflow.shared import licensing as rights
 from clipflow.shared.models import (
     Account,
     Campaign,
@@ -26,20 +26,16 @@ from clipflow.shared.states import transition
 
 BOT = "production"
 
-# Editorial templates (proposal section 07)
-TEMPLATES = {
-    "irl": {"layout": "crop", "note": "reaction plus the setup that explains it"},
-    "podcast": {"layout": "fit", "note": "verified quote with explanatory framing"},
-    "gta": {"layout": "fit", "note": "event setup, gameplay context and original analysis"},
-}
+def templates() -> dict:
+    return policies.editorial()["templates"]
 
 
 def template_for(tags: list[str]) -> str:
+    """Most specific template whose tags match (GTA before podcast before IRL), defaulting to irl."""
     t = {x.lower() for x in tags}
-    if t & {"gta", "gta6", "gta5"}:
-        return "gta"
-    if t & {"podcast", "interview", "celebrity"}:
-        return "podcast"
+    for name in ("gta", "podcast", "irl"):
+        if t & set(templates()[name]["tags"]):
+            return name
     return "irl"
 
 
@@ -80,25 +76,27 @@ def render(ctx: JobContext) -> dict:
 
     version = (s.scalar(select(RenderedClip.version).where(RenderedClip.candidate_id == cand.id)
                         .order_by(RenderedClip.version.desc())) or 0) + 1
-    layout = ctx.payload.get("layout") or TEMPLATES[tpl]["layout"]
+    layout = ctx.payload.get("layout") or templates()[tpl]["layout"]
     title = (cand.assessment or {}).get("title") or f"{creator.name} live moment"
-    src_path = ctx.storage.local_path(sv.storage_key)
-    with tempfile.TemporaryDirectory() as tmp:
-        out = str(Path(tmp) / f"{cand.id}_v{version}.mp4")
-        info = rendering.render(src_path, out, start, end, segments=sv.transcript or [], title=title, layout=layout,
-                                font=ctx.settings.caption_font, ffmpeg=ctx.settings.ffmpeg_bin, ffprobe=ctx.settings.ffprobe_bin,
-                                work_dir=tmp)
-        qc = rendering.quality_check(out, end - start, info["captions"], max_s=max_s, min_s=brief.get("min_s"),
-                                     ffmpeg=ctx.settings.ffmpeg_bin, ffprobe=ctx.settings.ffprobe_bin)
-        from clipflow.integrations.storage import sha256_file
-
-        digest = sha256_file(out)
-        phash = dedupe.phash_png(rendering.keyframe_png(out, min(2.0, (end - start) / 2), ctx.settings.ffmpeg_bin))
-        key = f"out/{cand.brand_id}/{cand.id}_v{version}.mp4"
-        ctx.storage.put_file(key, out)
-        ctx.storage.put_file(f"work/{cand.id}_v{version}.ass", info["ass"])
-    budget.record_cost(s, "gpu", Decimal(str(ctx.settings.render_cost_per_output_min)) * Decimal(str((end - start) / 60)),
-                       candidate_id=cand.id, step="render")
+    key = f"out/{cand.brand_id}/{cand.id}_v{version}.mp4"
+    ass_key = f"work/{cand.id}_v{version}.ass"
+    inputs = {"start": start, "end": end, "segments": sv.transcript or [], "title": title, "layout": layout,
+              "max_s": max_s, "min_s": brief.get("min_s"), "out_name": f"{cand.id}_v{version}.mp4",
+              "source_key": sv.storage_key, "out_key": key, "ass_key": ass_key}
+    if ctx.settings.gpu_backend == "cpu":
+        with tempfile.TemporaryDirectory() as tmp:
+            done = production_task.run_render(
+                ctx.storage.local_path(sv.storage_key), inputs, tmp, ffmpeg=ctx.settings.ffmpeg_bin,
+                ffprobe=ctx.settings.ffprobe_bin, font=ctx.settings.caption_font,
+                face_model=ctx.settings.mediapipe_face_model, encoder=ctx.settings.video_encoder)
+            ctx.storage.put_file(key, done["out_path"])
+            ctx.storage.put_file(ass_key, done["ass_path"])
+        res = done["result"]
+        budget.record_cost(s, "gpu", Decimal(str(ctx.settings.render_cost_per_output_min)) * Decimal(str((end - start) / 60)),
+                           candidate_id=cand.id, step="render")
+    else:  # production (GPU) worker: the agent renders and uploads to out_key / ass_key; pod time is costed separately
+        res = gpu.await_task(ctx, "render", inputs)
+    qc, info, digest, phash = res["qc"], res["info"], res["sha256"], res["phash"]
 
     desc_lines = [ev.transcript_excerpt[:300] + ("..." if len(ev.transcript_excerpt) > 300 else ""),
                   f"Clip from {creator.name}, used with permission."]
@@ -110,8 +108,8 @@ def render(ctx: JobContext) -> dict:
     clip = RenderedClip(candidate_id=cand.id, version=version, template=tpl, source_intervals=[[start, end]],
                         storage_key=key, sha256=digest, phash=phash, duration_s=qc["duration_s"], width=qc["width"],
                         height=qc["height"], title=title, description="\n\n".join(desc_lines),
-                        hashtags=list(brief.get("hashtags", [])), disclosure=disclosure, qc={**qc, "render": {
-                            k: v for k, v in info.items() if k != "ass"}}, status="awaiting_review" if qc["passed"] else "qc")
+                        hashtags=list(brief.get("hashtags", [])), disclosure=disclosure, qc={**qc, "render": info},
+                        status="awaiting_review" if qc["passed"] else "qc")
     s.add(clip)
     s.flush()
     transition(s, cand, "quality_check", ctx.actor)
@@ -125,7 +123,8 @@ def render(ctx: JobContext) -> dict:
     return {"clip_id": clip.id, "qc": qc}
 
 
-REQUIRED_CHECKS = ("context_ok", "quote_verified", "rights_ok")
+def required_checks() -> list[str]:
+    return list(policies.editorial()["required_review_checks"])
 
 
 def review(session, clip: RenderedClip, *, reviewer: str, approve: bool, checks: dict, notes: str | None = None,
@@ -137,8 +136,8 @@ def review(session, clip: RenderedClip, *, reviewer: str, approve: bool, checks:
     cand = session.get(ClipCandidate, clip.candidate_id)
     if clip.status != "awaiting_review":
         raise ValueError(f"clip is {clip.status}, not awaiting review")
-    if approve and not all(checks.get(c) for c in REQUIRED_CHECKS):
-        raise ValueError(f"approval requires confirming: {', '.join(REQUIRED_CHECKS)}")
+    if approve and not all(checks.get(c) for c in required_checks()):
+        raise ValueError(f"approval requires confirming: {', '.join(required_checks())}")
     r = QCReview(clip_id=clip.id, reviewer=reviewer, decision="approve" if approve else "reject", checks=checks,
                  notes=notes, review_seconds=review_seconds)
     session.add(r)

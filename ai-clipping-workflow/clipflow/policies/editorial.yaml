@@ -1,0 +1,46 @@
+# Editorial and rights policy. Changes here are policy changes: review them like code.
+version: 1
+
+# Content flagged with any of these is held for an editor before production.
+sensitive_flags:
+  - allegation
+  - minor
+  - violence
+  - medical
+  - sexual
+  - harassment
+  - personal_info
+  - tragedy
+
+# Keyword screen used by the rule-based first pass (the model screen is in addition to this).
+sensitive_patterns:
+  allegation: '\b(accus|alleg|lawsuit|arrest|scam(mer)?|fraud)\w*'
+  minor: '\b(kid|child|minor|underage|years? old)\b'
+  violence: '\b(fight|punch|shot|stab|attack)\w*'
+  medical: '\b(hospital|overdose|seizure|diagnos)\w*'
+  personal_info: '\b(address|phone number|where (he|she|they) lives?)\b'
+  tragedy: '\b(died|death|passed away|funeral)\b'
+
+# A reviewer must confirm all of these to approve a clip (launch rule: human sign-off on every clip).
+required_review_checks:
+  - context_ok
+  - quote_verified
+  - rights_ok
+
+# Editorial templates: layout "crop" = tracked 9:16 crop, "fit" = whole frame on blurred background.
+templates:
+  irl: { layout: crop, tags: [irl, street, reaction] }
+  podcast: { layout: fit, tags: [podcast, interview, celebrity] }
+  gta: { layout: fit, tags: [gta, gta6, gta5] }
+
+# Third-party IP: these tags need the named clearance in the license before any monetized use.
+third_party_ip:
+  - name: GTA
+    tags: [gta, gta6, gta-vi, gta5, gta-v, rockstar]
+    clearance: rockstar_gta_commercial
+
+# Model escalation: send a first-pass result to the review model when the score lands in this band,
+# when the first pass flags sensitive content, or when its judgments disagree.
+escalation:
+  score_band: [60, 85]
+  on_sensitive: true

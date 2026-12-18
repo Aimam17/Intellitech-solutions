@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (git-ignored). Prefer TF_VAR_* env vars for the secrets.
+cloudflare_account_id = "your-account-id"
+ssh_public_key        = "ssh-ed25519 AAAA... you@laptop"
+location              = "ash"
+# hcloud_token, cloudflare_api_token, tailscale_auth_key: set as TF_VAR_hcloud_token etc.

@@ -21,7 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from clipflow.shared.db import Base
+from clipflow.shared.database import Base
 
 SCHEMA_VERSION = 1
 
@@ -287,6 +287,7 @@ class Publication(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     idempotency_key: Mapped[str] = mapped_column(String(120))
     last_error: Mapped[str | None] = mapped_column(Text)
+    progress: Mapped[dict | None] = mapped_column(JSON)  # intermediate platform ids (e.g. Instagram container)
     published_at: Mapped[datetime | None] = mapped_column(DateTime)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -375,6 +376,36 @@ class ReviewTask(Base):
     status: Mapped[str] = mapped_column(String(20), default="open")
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class GpuTask(Base):
+    """Work for the production (GPU) worker. Agents pull tasks over HTTPS and never hold DB or platform credentials."""
+
+    __tablename__ = "gpu_tasks"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    kind: Mapped[str] = mapped_column(String(20))  # render / transcribe
+    job_id: Mapped[str] = mapped_column(ForeignKey("job_executions.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending/claimed/done/failed
+    inputs: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    agent_id: Mapped[str | None] = mapped_column(String(80))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class GpuSession(Base):
+    """One period an on-demand GPU pod was running, for cost tracking."""
+
+    __tablename__ = "gpu_sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pod_id: Mapped[str] = mapped_column(String(80))
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime)
+    hourly_usd: Mapped[Decimal | None] = mapped_column(Money)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Money)
 
 
 class WebhookMessage(Base):
