@@ -8,9 +8,12 @@ Any failure here returns no track: the render falls back to a centred crop rathe
 
 from __future__ import annotations
 
+import logging
 import os
 import statistics
 from dataclasses import dataclass
+
+log = logging.getLogger("clipflow.tracking")
 
 
 @dataclass
@@ -30,7 +33,12 @@ def track_subject(path: str, start: float, end: float, model_path: str | None = 
     except ImportError:
         return None
     try:
-        detect, name = _mediapipe_detector(model_path) or _haar_detector(cv2) or (None, None)
+        mp_det = None
+        try:
+            mp_det = _mediapipe_detector(model_path)
+        except Exception as e:  # noqa: BLE001 - e.g. missing libEGL in the image: say so instead of degrading silently
+            log.warning("MediaPipe unavailable (%s: %s); falling back", type(e).__name__, e)
+        detect, name = mp_det or _haar_detector(cv2) or (None, None)
         if detect is None:
             return None
         cap = cv2.VideoCapture(path)
@@ -51,7 +59,8 @@ def track_subject(path: str, start: float, end: float, model_path: str | None = 
         if len(xs) < 2:
             return None
         return Track(times, smooth(xs), name)
-    except Exception:  # noqa: BLE001 - tracking must never break a render
+    except Exception as e:  # noqa: BLE001 - tracking must never break a render
+        log.warning("tracking failed (%s: %s); using a centred crop", type(e).__name__, e)
         return None
 
 

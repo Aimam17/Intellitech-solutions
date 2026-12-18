@@ -5,7 +5,7 @@ FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 PIP_BREAK_SYSTEM_PACKAGES=1 \
     CLIPFLOW_VIDEO_ENCODER=h264_nvenc NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        python3 python3-pip ffmpeg fonts-dejavu-core curl ca-certificates libgl1 libglib2.0-0 \
+        python3 python3-pip ffmpeg fonts-dejavu-core curl ca-certificates libgl1 libglib2.0-0 libegl1 libgles2 \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /opt/models && curl -fsSL -o /opt/models/blaze_face_short_range.tflite \
     https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite

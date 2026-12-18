@@ -3,7 +3,7 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ffmpeg fonts-dejavu-core postgresql-client curl ca-certificates \
+        ffmpeg fonts-dejavu-core postgresql-client curl ca-certificates libegl1 libgles2 libgl1 \
     && rm -rf /var/lib/apt/lists/*
 # MediaPipe BlazeFace short-range model for subject tracking
 RUN mkdir -p /opt/models && curl -fsSL -o /opt/models/blaze_face_short_range.tflite \
