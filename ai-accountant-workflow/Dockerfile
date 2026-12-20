@@ -10,7 +10,8 @@ WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY intellitech ./intellitech
 RUN /venv/bin/pip install --upgrade pip setuptools \
- && /venv/bin/pip install ".[google,postgres,aws]"
+ && /venv/bin/pip install ".[google,postgres,aws]" \
+ && /venv/bin/python -m pip uninstall -y setuptools pip   # installers are not needed at runtime
 
 FROM ${PYTHON_IMAGE}
 ARG APP_VERSION=dev
@@ -20,8 +21,8 @@ LABEL org.opencontainers.image.title="intellitech" \
 ENV PATH=/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     INTELLITECH_APP_VERSION=${APP_VERSION} \
     INTELLITECH_HEARTBEAT_FILE=/tmp/intellitech-worker.heartbeat
-# The app runs from /venv; the base image's own pip/setuptools/wheel are not needed at runtime and only add
-# attack surface (and scanner findings), so they are removed.
+# No package installers at runtime: the base image's pip (and the venv's, removed above) only add attack
+# surface and scanner findings (pip vendors an old setuptools).
 RUN python -m pip uninstall -y pip setuptools wheel
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 --shell /usr/sbin/nologin app \
