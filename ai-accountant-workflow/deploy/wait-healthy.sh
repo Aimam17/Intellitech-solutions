@@ -23,6 +23,16 @@ for r in rows:
     elif health not in ("", "healthy"): waiting.append(f"{svc} {health}")
 print("BAD " + "; ".join(bad) if bad else ("WAIT " + ", ".join(waiting) if waiting else "OK"))
 ')
+  if [[ "$state" == OK ]]; then
+    # oauth2-proxy's image has no shell for a health check: ask its /ping endpoint, a few times in a row,
+    # so a proxy that crash-loops between checks is not mistaken for a healthy one.
+    ok=0
+    for _ in 1 2 3; do
+      curl -fsS --max-time 3 http://127.0.0.1:4180/ping >/dev/null 2>&1 && ok=$((ok + 1))
+      sleep 2
+    done
+    [[ $ok -eq 3 ]] || state="WAIT oauth2-proxy /ping"
+  fi
   case "$state" in
     OK) echo "all services healthy"; exit 0 ;;
     BAD*) echo "$state" >&2; exit 1 ;;

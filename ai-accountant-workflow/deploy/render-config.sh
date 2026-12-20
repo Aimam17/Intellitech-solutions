@@ -75,6 +75,12 @@ request_logging = true
 auth_logging = true
 skip_auth_routes = ["GET=^/health$"]
 CFG
-# oauth2-proxy runs as uid 65532 in its image and reads these read-only.
-chmod 644 deploy/runtime/alpha.yaml deploy/runtime/oauth2-proxy.cfg
+# oauth2-proxy runs as uid 65532 in its image. On the host (root) the files belong to that uid and stay private;
+# elsewhere (CI, a developer machine) they are made world-readable so the container can open them.
+if [[ "$(id -u)" == 0 ]]; then
+  chown -R 65532:65532 deploy/runtime
+  chmod 700 deploy/runtime && chmod 600 deploy/runtime/alpha.yaml deploy/runtime/oauth2-proxy.cfg
+else
+  chmod 755 deploy/runtime && chmod 644 deploy/runtime/alpha.yaml deploy/runtime/oauth2-proxy.cfg
+fi
 echo "rendered deploy/runtime/{alpha.yaml,oauth2-proxy.cfg}"
