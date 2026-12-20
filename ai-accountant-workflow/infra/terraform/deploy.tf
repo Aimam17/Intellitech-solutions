@@ -290,8 +290,8 @@ resource "aws_iam_role_policy" "deploy" {
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.ops.arn}/releases/*" },
       { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = aws_kms_key.main.arn },
       {
-        Effect = "Allow"
-        Action = ["ssm:SendCommand"]
+        Effect   = "Allow"
+        Action   = ["ssm:SendCommand"]
         Resource = [aws_instance.app.arn, "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"]
       },
       { Effect = "Allow", Action = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"], Resource = "*" }

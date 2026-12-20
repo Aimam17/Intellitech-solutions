@@ -20,6 +20,9 @@ LABEL org.opencontainers.image.title="intellitech" \
 ENV PATH=/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     INTELLITECH_APP_VERSION=${APP_VERSION} \
     INTELLITECH_HEARTBEAT_FILE=/tmp/intellitech-worker.heartbeat
+# The app runs from /venv; the base image's own pip/setuptools/wheel are not needed at runtime and only add
+# attack surface (and scanner findings), so they are removed.
+RUN python -m pip uninstall -y pip setuptools wheel
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 --shell /usr/sbin/nologin app \
  && mkdir -p /data && chown app:app /data
