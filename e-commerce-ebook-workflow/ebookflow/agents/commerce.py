@@ -128,9 +128,10 @@ def prepare_listings(ctx: AgentContext) -> dict:
     cover_jpg = io.BytesIO()
     img.save(cover_jpg, "JPEG", quality=92)
     checklist = [
-        "Sign in to kdp.amazon.com with the studio's account (never through automation).",
+        "Sign in to kdp.amazon.com with the studio's account yourself (never through automation).",
         "Create the Kindle eBook: paste title, subtitle, description and the 7 keywords from metadata.json.",
         "Answer the AI-generated content questions exactly as in metadata.json → ai_disclosure.",
+        "Validate ebook.epub with EPUBCheck (pip install epubcheck; epubcheck ebook.epub) unless QA shows it already ran.",
         "Upload ebook.epub and ebook-cover.jpg; preview in Kindle Previewer; leave KDP Select unticked.",
         f"Set the price to ${ebook_price} with the {royalty['option']}% royalty option.",
         "Create the paperback: 8.5 x 8.5 in, premium colour, bleed; upload interior.pdf and cover.pdf.",

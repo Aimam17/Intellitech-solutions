@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Two stages: dependencies are built into a virtualenv, then copied into a clean runtime image with no compilers,
 # package caches or installers. Runs as an unprivileged user and works on a read-only root filesystem.
-# The runtime needs FFmpeg (video), an embeddable TrueType font (print PDFs) and Java (EPUBCheck).
+# The runtime needs FFmpeg (video) and an embeddable TrueType font (print PDFs). EPUBCheck is not shipped: its bundled
+# Java libraries carry known CVEs. CI runs it on every build; editors run it (and Kindle Previewer) before KDP upload.
 ARG PYTHON_IMAGE=python:3.12.8-slim-bookworm
 
 FROM ${PYTHON_IMAGE} AS build
@@ -11,7 +12,7 @@ WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY ebookflow ./ebookflow
 RUN /venv/bin/pip install --upgrade pip setuptools \
- && /venv/bin/pip install ".[claude,postgres,aws,validate]" \
+ && /venv/bin/pip install ".[claude,postgres,aws]" \
  && /venv/bin/python -m pip uninstall -y setuptools pip
 
 FROM ${PYTHON_IMAGE}
@@ -21,12 +22,10 @@ LABEL org.opencontainers.image.title="ebookflow" \
       org.opencontainers.image.version="${APP_VERSION}"
 ENV PATH=/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     EBOOKFLOW_APP_VERSION=${APP_VERSION} \
-    EBOOKFLOW_HEARTBEAT_FILE=/tmp/ebookflow-worker.heartbeat \
-    JAVA_TOOL_OPTIONS="-XX:+UseSerialGC -Xmx512m"
+    EBOOKFLOW_HEARTBEAT_FILE=/tmp/ebookflow-worker.heartbeat
 RUN python -m pip uninstall -y pip setuptools wheel
 RUN apt-get update && apt-get upgrade -y \
- && mkdir -p /usr/share/man/man1 \
- && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core default-jre-headless \
+ && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 --shell /usr/sbin/nologin app \
  && mkdir -p /data && chown app:app /data

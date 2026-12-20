@@ -22,7 +22,7 @@ customer waits for a named person with the right role.
 | 01 | Trend discovery | `agents/research.py` | Imports authorized exports (Google/Pinterest Trends, KDP and Shopify reports, seasonal calendars). Scores topics 0–100 and attaches evidence. Blocks third-party IP and unsafe themes whatever the score. Writes the weekly top-ten report. | Editors approve ideas |
 | 02 | Story writer | `agents/studio.py` | Original manuscripts in structured JSON, checked against the age band (pages, words per page, sentence length) and the content policy. Retries with the problems listed. | Editor approves the manuscript version |
 | 03 | Illustrator | `agents/studio.py` | Character reference sheets, page art and covers built from the character bible and franchise style guide, with reference images for consistency. Records provenance and terms for every image. | Editor approves characters; runs only on an approved manuscript |
-| 04 | Book producer | `agents/production.py`, `render/epub.py`, `render/pdf.py` | Accessible EPUB 3 (validated with EPUBCheck), digital PDF, KDP-spec print interior (bleed, safe area, embedded fonts, 300 DPI check) and wraparound cover with computed spine. | — |
+| 04 | Book producer | `agents/production.py`, `render/epub.py`, `render/pdf.py` | Accessible EPUB 3 (EPUBCheck in CI and wherever Java is installed; structural checks otherwise), digital PDF, KDP-spec print interior (bleed, safe area, embedded fonts, 300 DPI check) and wraparound cover with computed spine. | — |
 | 05 | Video producer | `agents/production.py`, `render/video.py` | Licensed narration with word timings, motion-illustration segments (FFmpeg), soft captions plus WebVTT, licensed music under the voice, a 9:16 promo of 15–30 s with burned-in text. | — |
 | 06 | QA | `agents/qa.py` | Age suitability, content policy, originality (n-gram overlap with the catalog), rights and provenance, visual consistency, accessibility, formatting, audio/video sync, disclosure, trademark clearance, production cost. | Editor's final sign-off on book and video, with checklists |
 | 07 | Amazon manager | `agents/commerce.py` | KDP package: files, metadata, 7 keywords, price, royalty option, the AI-content disclosure answers and an upload checklist. Imports royalty reports. | A person uploads to KDP and records the ASIN; KDP Select is a human decision |
@@ -61,7 +61,7 @@ Unknown actions fail closed (owner approval). Approvers cannot approve their own
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-make install                  # needs FFmpeg and a TrueType font (fonts-dejavu-core); Java enables EPUBCheck
+make install                  # needs FFmpeg and a TrueType font (fonts-dejavu-core); with Java, EPUBCheck runs too
 make test                     # 47 tests on SQLite; set EBOOKFLOW_TEST_DATABASE_URL to run them on PostgreSQL
 make demo                     # the whole lifecycle with stand-in providers, through the real API and worker
 ```

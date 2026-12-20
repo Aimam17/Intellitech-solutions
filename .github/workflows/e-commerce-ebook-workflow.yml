@@ -114,7 +114,6 @@ jobs:
           test "$(docker exec dev id -u)" = "10001"
           curl -fsSI localhost:8000/health | grep -i "x-frame-options: DENY"
           docker exec dev ffmpeg -hide_banner -version | head -1
-          docker exec dev java -version
           docker exec dev python -c "from ebookflow.render import font_path; print(font_path())"
       - name: Production refuses unsafe settings
         run: |
@@ -156,7 +155,7 @@ jobs:
           done
           docker compose ps
           [ "$state" = "healthy" ]
-      - name: Full demo inside the production image on PostgreSQL (EPUBCheck, FFmpeg, print PDFs)
+      - name: Full demo inside the production image on PostgreSQL (FFmpeg, print PDFs, structural EPUB checks)
         run: |
           docker compose stop worker scheduler   # the demo runs its own worker in-process
           docker compose exec -T -e EBOOKFLOW_VIDEO_WIDTH=640 -e EBOOKFLOW_VIDEO_HEIGHT=360 \

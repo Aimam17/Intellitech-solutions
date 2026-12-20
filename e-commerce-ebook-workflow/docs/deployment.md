@@ -6,7 +6,7 @@
 Internet ─▶ WAF ─▶ ALB (HTTPS, TLS 1.3 policy)
                     ├─ /d/* /webhooks/shopify/* /health ─▶ api (signed download tokens / Shopify HMAC)
                     └─ everything else ─▶ Cognito sign-in (MFA) ─▶ api (verifies the ALB-signed x-amzn-oidc-data)
-Private subnets: api (autoscaling), worker (2 vCPU / 4 GB, FFmpeg + EPUBCheck), scheduler ×1, migrate (one-off)
+Private subnets: api (autoscaling), worker (2 vCPU / 4 GB, FFmpeg), scheduler ×1, migrate (one-off)
                  │                                       └─ RDS PostgreSQL (encrypted, TLS only, 35-day backups)
                  └─ NAT ─▶ Anthropic, OpenAI, ElevenLabs, Shopify, Lulu
 S3 assets (KMS, versioned) ◀─ GuardDuty Malware Protection        SES (download emails)        Secrets Manager
@@ -70,6 +70,9 @@ workflow needs cross-service fan-out the queue can't express.
   - image build, Trivy scan and a read-only non-root container check;
   - the compose stack with ClamAV, running the full demo *inside the production image* on PostgreSQL;
   - shellcheck, and Terraform fmt/validate.
+* The production image does not include EPUBCheck: the Java libraries bundled with it carry known CVEs, which the
+  image scan rejects. CI runs EPUBCheck on every rendered test book. In production, QA reports EPUB validation as
+  "structural checks only", and the KDP checklist has the uploader run EPUBCheck and Kindle Previewer first.
 * Deploys are manual. They need an environment approval and a green CI run for the exact commit. A failed migration
   stops the release, and ECS circuit breakers roll back unhealthy tasks.
 
