@@ -1,0 +1,113 @@
+name: ai-accountant-workflow deploy
+
+# Builds the selected commit, scans it, pushes it to ECR with an immutable tag, uploads the release bundle and
+# runs deploy/deploy.sh on the pilot host through SSM (the host accepts no inbound connections).
+#
+# Setup (once): terraform apply in ai-accountant-workflow/infra/terraform, then in GitHub create the
+# "production" environment with required reviewers and these environment variables (not secrets):
+#   AWS_DEPLOY_ROLE_ARN   terraform output deploy_role_arn
+#   AWS_REGION            e.g. us-east-1
+#   ECR_REPOSITORY_URL    terraform output ecr_repository_url
+#   OPS_BUCKET            terraform output ops_bucket
+#   INSTANCE_ID           terraform output instance_id
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit SHA or branch to deploy (must have passed CI)"
+        required: true
+        default: main
+
+permissions:
+  contents: read
+  id-token: write   # GitHub OIDC -> AWS deploy role; no stored AWS keys
+
+concurrency:
+  group: accountant-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ai-accountant-workflow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - id: sha
+        run: echo "tag=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Require a green CI run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.tag }}
+        run: |
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ai-accountant-workflow.yml/runs?head_sha=$SHA&status=success" --jq '.total_count')
+          if [ "${ok:-0}" -lt 1 ]; then echo "::error::no successful CI run for $SHA"; exit 1; fi
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: accountant-deploy-${{ github.run_id }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: ai-accountant-workflow
+          load: true
+          tags: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
+          build-args: APP_VERSION=${{ steps.sha.outputs.tag }}
+      - name: Scan before pushing
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
+        run: |
+          v=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 1 "$IMAGE"
+      - name: Push (immutable tag) unless it already exists
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
+          TAG: ${{ steps.sha.outputs.tag }}
+          REPO_URL: ${{ vars.ECR_REPOSITORY_URL }}
+        run: |
+          repo="${REPO_URL#*/}"
+          if aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            echo "image $TAG already in ECR"
+          else
+            docker push "$IMAGE"
+          fi
+      - name: Upload release bundle
+        env:
+          TAG: ${{ steps.sha.outputs.tag }}
+          OPS_BUCKET: ${{ vars.OPS_BUCKET }}
+        run: |
+          tar -czf "/tmp/$TAG.tar.gz" docker-compose.yml docker-compose.aws.yml deploy
+          aws s3 cp --only-show-errors --sse aws:kms "/tmp/$TAG.tar.gz" "s3://$OPS_BUCKET/releases/$TAG.tar.gz"
+      - name: Deploy on the host (SSM)
+        env:
+          TAG: ${{ steps.sha.outputs.tag }}
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+          OPS_BUCKET: ${{ vars.OPS_BUCKET }}
+        run: |
+          cmd=$(jq -nc --arg tag "$TAG" --arg b "$OPS_BUCKET" '{commands: [
+            "set -euo pipefail",
+            ("mkdir -p /opt/intellitech/bootstrap && aws s3 cp --only-show-errors s3://" + $b + "/releases/" + $tag + ".tar.gz /tmp/bundle.tgz"),
+            "tar -xzf /tmp/bundle.tgz -C /opt/intellitech/bootstrap deploy/deploy.sh deploy/wait-healthy.sh",
+            ("/opt/intellitech/bootstrap/deploy/deploy.sh " + $tag)
+          ], executionTimeout: ["2400"]}')
+          id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+                 --comment "intellitech deploy $TAG" --parameters "$cmd" --query Command.CommandId --output text)
+          echo "SSM command $id"
+          for _ in $(seq 1 240); do
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 10
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" --query StandardOutputContent --output text | tail -60
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" --query StandardErrorContent --output text | tail -30
+          echo "status: $status"
+          test "$status" = "Success"

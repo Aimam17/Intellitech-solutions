@@ -5,21 +5,27 @@ on:
     branches: [main]
     paths:
       - "ai-accountant-workflow/**"
-      - ".github/workflows/ai-accountant-workflow.yml"
+      - ".github/workflows/ai-accountant-workflow*.yml"
   pull_request:
     paths:
       - "ai-accountant-workflow/**"
-      - ".github/workflows/ai-accountant-workflow.yml"
+      - ".github/workflows/ai-accountant-workflow*.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: accountant-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ai-accountant-workflow
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ai-accountant-workflow
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,6 +36,195 @@ jobs:
       - run: pytest -q
       - run: python -m intellitech.demo
 
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-bookworm
+        env:
+          POSTGRES_USER: it
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: it
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    env:
+      INTELLITECH_DATABASE_URL: postgresql+psycopg://it:ci-only@localhost:5432/it
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,postgres]"
+      - name: Migrations upgrade, match the models, downgrade and re-upgrade
+        run: |
+          intellitech-migrate upgrade
+          intellitech-migrate check
+          intellitech-migrate downgrade base
+          intellitech-migrate upgrade
+          intellitech-migrate current
+      - name: Test suite on PostgreSQL (SKIP LOCKED, leases, enums)
+        env:
+          INTELLITECH_TEST_DATABASE_URL: postgresql+psycopg://it:ci-only@localhost:5432/it
+        run: pytest -q
+
+  shell-and-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck deploy scripts
+        run: shellcheck -S warning deploy/*.sh
+      - name: Compose files are valid
+        run: |
+          cp .env.example .env
+          INTELLITECH_IMAGE=example/intellitech:ci AWS_REGION=us-east-1 LOG_GROUP=/x POSTGRES_PASSWORD=x \
+            docker compose -f docker-compose.yml -f docker-compose.aws.yml config --quiet
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ai-accountant-workflow
+          load: true
+          tags: intellitech:local
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=accountant
+          cache-to: type=gha,mode=max,scope=accountant
+      - name: Vulnerability scan (fail on fixable critical/high)
+        run: |
+          v=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 1 intellitech:local
+      - name: Container runs read-only as non-root (development mode)
+        run: |
+          docker run -d --name dev --read-only --tmpfs /tmp --cap-drop ALL -p 8000:8000 \
+            -e INTELLITECH_DATABASE_URL=sqlite:////tmp/ci.db intellitech:local
+          for _ in $(seq 1 30); do curl -fsS localhost:8000/ready && break; sleep 1; done
+          curl -fsS localhost:8000/ready
+          test "$(docker exec dev id -u)" = "10001"
+          curl -fsSI localhost:8000/health | grep -i "x-frame-options: DENY"
+      - name: Production refuses unsafe settings
+        run: |
+          set +e
+          out=$(docker run --rm -e INTELLITECH_ENVIRONMENT=production intellitech:local intellitech-worker 2>&1)
+          rc=$?
+          set -e
+          echo "$out" | tail -12
+          test "$rc" -ne 0 && echo "$out" | grep "refusing to start in production" >/dev/null
+      - name: Save image for the stack test
+        run: docker save intellitech:local | gzip > /tmp/intellitech.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intellitech-image
+          path: /tmp/intellitech.tar.gz
+          retention-days: 1
+
+  production-stack:
+    # The real production compose stack: PostgreSQL, ClamAV (real signatures), migrations, API, workers,
+    # scheduler and oauth2-proxy. Proves the SSO gate, the proxy secret, readiness and malware scanning.
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: intellitech-image
+          path: /tmp
+      - run: gunzip -c /tmp/intellitech.tar.gz | docker load
+      - name: CI settings (throwaway values)
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "OAUTH2_PROXY_CLIENT_ID=ci-client.apps.googleusercontent.com"
+            echo "OAUTH2_PROXY_CLIENT_SECRET=ci-not-a-secret"
+            echo "OAUTH2_PROXY_COOKIE_SECRET=$(openssl rand -base64 32 | tr -- '+/' '-_')"
+            echo "OAUTH2_PROXY_EMAIL_DOMAINS=example.test"
+            echo "INTELLITECH_PROXY_SECRET=$(openssl rand -hex 32)"
+            echo "INTELLITECH_PLATFORM_ADMINS=admin@example.test"
+            echo "INTELLITECH_LLM_PROVIDER=claude"
+            echo "INTELLITECH_ANTHROPIC_API_KEY=ci-unused"
+            echo "INTELLITECH_MAIL_PROVIDER=google"
+            echo "INTELLITECH_CALENDAR_PROVIDER=google"
+            echo "INTELLITECH_DOCUMENT_STORE=local"
+            echo "WORKER_REPLICAS=2"
+          } > .env
+          deploy/render-config.sh
+      - name: Start the stack
+        run: |
+          docker compose up -d
+          deploy/wait-healthy.sh 900 -- || { docker compose ps; docker compose logs --tail 60; exit 1; }
+          docker compose ps
+      - name: Gate checks
+        run: |
+          set -euo pipefail
+          secret=$(grep ^INTELLITECH_PROXY_SECRET= .env | cut -d= -f2)
+          api() { docker compose exec -T api python -c "
+          import sys, urllib.request, urllib.error
+          req = urllib.request.Request('http://127.0.0.1:8000' + sys.argv[1], method=sys.argv[2], data=sys.argv[4].encode() if sys.argv[4] else None)
+          for h in filter(None, sys.argv[3].split('|')):
+              k, v = h.split(':', 1); req.add_header(k, v)
+          try:
+              r = urllib.request.urlopen(req, timeout=60); print(r.status, r.read().decode()[:300])
+          except urllib.error.HTTPError as e:
+              print(e.code, e.read().decode()[:300])
+          " "$@"; }
+          echo "== readiness (database migrated, ClamAV answering)"
+          api /ready GET "" "" | tee /dev/stderr | grep '^200' >/dev/null
+          echo "== no proxy secret: refused"
+          api /me GET "X-Forwarded-Email:admin@example.test" "" | grep '^401' >/dev/null
+          echo "== proxy secret + SSO identity: accepted"
+          api /me GET "X-Proxy-Secret:$secret|X-Forwarded-Email:admin@example.test" "" | grep '^200' >/dev/null
+          echo "== shared API key mode is not available"
+          api /me GET "X-API-Key:anything" "" | grep '^401' >/dev/null
+          echo "== simulation endpoint is off in production"
+          hdr="X-Proxy-Secret:$secret|X-Forwarded-Email:admin@example.test|Content-Type:application/json"
+          tid=$(api /tenants POST "$hdr" '{"name":"CI Firm","slug":"ci-firm"}' | sed -E 's/^201 //' | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+          api "/tenants/$tid/email/simulate" POST "$hdr" '{"sender":"a@b.c","subject":"x","body":"y"}' | grep '^404' >/dev/null
+          echo "== oauth2-proxy sends unauthenticated browsers to sign in"
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4180/)
+          echo "proxy answered $code"; [[ "$code" =~ ^(302|403)$ ]]
+          echo "== forged identity headers through the proxy do not get in"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-Email: admin@example.test" -H "X-Proxy-Secret: $secret" http://127.0.0.1:4180/me)
+          [[ "$code" =~ ^(302|401|403)$ ]]
+          echo "$tid" > /tmp/tid
+      - name: ClamAV rejects a test virus at intake
+        run: |
+          secret=$(grep ^INTELLITECH_PROXY_SECRET= .env | cut -d= -f2)
+          tid=$(cat /tmp/tid)
+          docker compose exec -T -e S="$secret" -e T="$tid" api python - <<'PY'
+          import json, os, urllib.request, urllib.error, uuid
+          base, h = "http://127.0.0.1:8000", {"X-Proxy-Secret": os.environ["S"], "X-Forwarded-Email": "admin@example.test"}
+          def call(path, method="GET", body=None, ctype="application/json"):
+              req = urllib.request.Request(base + path, data=body, method=method, headers={**h, "Content-Type": ctype})
+              try:
+                  r = urllib.request.urlopen(req, timeout=60); return r.status, r.read().decode()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+          t = os.environ["T"]
+          code, body = call(f"/tenants/{t}/clients", "POST", json.dumps({"name": "Bo", "verified": True}).encode())
+          cid = json.loads(body)["id"]
+          eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+          def upload(name, data):
+              b = uuid.uuid4().hex
+              parts = (f"--{b}\r\nContent-Disposition: form-data; name=\"client_id\"\r\n\r\n{cid}\r\n"
+                       f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n").encode()
+              return call(f"/tenants/{t}/documents", "POST", parts + data + f"\r\n--{b}--\r\n".encode(), f"multipart/form-data; boundary={b}")
+          bad = upload("eicar.txt", eicar)
+          good = upload("note.txt", b"Vendor: Uber\nTotal: $86.00\n")
+          print("eicar:", bad, "\nclean:", good)
+          assert bad[0] == 400 and "malware detected" in bad[1], bad
+          assert good[0] == 202, good
+          PY
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 120
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
   terraform:
     runs-on: ubuntu-latest
     defaults:
@@ -38,6 +233,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
-      - run: terraform fmt -check
+      - run: terraform fmt -check -diff
       - run: terraform init -backend=false
       - run: terraform validate

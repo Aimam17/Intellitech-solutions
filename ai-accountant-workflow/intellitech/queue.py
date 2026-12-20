@@ -4,6 +4,9 @@ Gives the reliability properties the proposal asks for: persisted job state, ide
 retries with exponential backoff, a dead-letter state for permanent failures, and correlation ids
 that tie every job of one client request together. On PostgreSQL, ``claim_next`` uses
 ``SELECT ... FOR UPDATE SKIP LOCKED`` so several workers can run side by side.
+
+Claimed jobs carry a lease (``locked_until``). If a worker dies mid-job, the lease runs out and another worker
+reclaims the job; a job that has already used all its attempts is dead-lettered instead of retried again.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -81,14 +84,11 @@ def enqueue(
     return job
 
 
-def claim_next(session: Session, tenant_id: str | None = None) -> Job | None:
+def claim_next(session: Session, tenant_id: str | None = None, worker_id: str = "worker") -> Job | None:
     now = utcnow()
-    stmt = (
-        select(Job)
-        .where(or_(Job.status == JobStatus.pending, Job.status == JobStatus.failed), Job.next_run_at <= now)
-        .order_by(Job.priority, Job.next_run_at, Job.created_at)
-        .limit(1)
-    )
+    due = and_(or_(Job.status == JobStatus.pending, Job.status == JobStatus.failed), Job.next_run_at <= now)
+    abandoned = and_(Job.status == JobStatus.running, Job.locked_until.is_not(None), Job.locked_until < now)
+    stmt = select(Job).where(or_(due, abandoned)).order_by(Job.priority, Job.next_run_at, Job.created_at).limit(1)
     if tenant_id:
         stmt = stmt.where(Job.tenant_id == tenant_id)
     if session.bind is not None and session.bind.dialect.name == "postgresql":
@@ -96,13 +96,32 @@ def claim_next(session: Session, tenant_id: str | None = None) -> Job | None:
     job = session.scalar(stmt)
     if job is None:
         return None
+    if job.status == JobStatus.running:  # lease expired: the worker that held it is gone
+        audit.record(session, job.tenant_id, "system:queue", "job.lease_expired", "job", job.id, job.correlation_id,
+                     type=job.type, worker=job.locked_by, attempts=job.attempts)
+        if job.attempts >= job.max_attempts:
+            _release(job)
+            job.status = JobStatus.dead
+            job.last_error = f"worker {job.locked_by} stopped responding on the final attempt"
+            audit.record(session, job.tenant_id, "system:queue", "job.dead_lettered", "job", job.id, job.correlation_id,
+                         type=job.type, error=job.last_error, attempts=job.attempts)
+            session.flush()
+            return claim_next(session, tenant_id, worker_id)
     job.status = JobStatus.running
     job.attempts += 1
+    job.locked_by = worker_id
+    job.locked_until = now + timedelta(seconds=get_settings().job_lease_seconds)
     session.flush()
     return job
 
 
+def _release(job: Job) -> None:
+    job.locked_until = None
+    job.locked_by = None
+
+
 def mark_succeeded(session: Session, job: Job, result: dict[str, Any] | None) -> None:
+    _release(job)
     job.status = JobStatus.succeeded
     job.result = result or {}
     job.last_error = None
@@ -111,6 +130,7 @@ def mark_succeeded(session: Session, job: Job, result: dict[str, Any] | None) ->
 
 
 def mark_rescheduled(session: Session, job: Job, seconds: float, reason: str) -> None:
+    _release(job)
     job.status = JobStatus.pending
     job.attempts = max(0, job.attempts - 1)  # waiting is not a failure
     job.next_run_at = utcnow() + timedelta(seconds=seconds)
@@ -119,6 +139,7 @@ def mark_rescheduled(session: Session, job: Job, seconds: float, reason: str) ->
 
 def mark_failed(session: Session, job: Job, error: Exception, permanent: bool = False) -> None:
     message = f"{type(error).__name__}: {error}"[:2000]
+    _release(job)
     job.last_error = message
     if permanent or job.attempts >= job.max_attempts:
         job.status = JobStatus.dead

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "intellitech"
-version = "0.1.0"
+version = "0.2.0"
 description = "Governed AI back office for accounting firms: six specialized workers with human approval gates."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,6 +17,7 @@ dependencies = [
   "anthropic>=0.40",
   "httpx>=0.27",
   "pypdf>=4.0",
+  "alembic>=1.13",
 ]
 
 [project.optional-dependencies]
@@ -32,19 +33,23 @@ dev = ["pytest>=8.0", "ruff>=0.4"]
 [project.scripts]
 intellitech-worker = "intellitech.worker:main"
 intellitech-demo = "intellitech.demo:main"
+intellitech-migrate = "intellitech.migrate:main"
+intellitech-scheduler = "intellitech.scheduler:main"
+intellitech-admin = "intellitech.admin:main"
 
 [tool.setuptools.packages.find]
 include = ["intellitech*"]
 
 [tool.setuptools.package-data]
-intellitech = ["static/*.html"]
+intellitech = ["static/*.html", "migrations/*.py", "migrations/script.py.mako", "migrations/versions/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 
 [tool.ruff]
-line-length = 135
+line-length = 160
+extend-exclude = ["intellitech/migrations/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

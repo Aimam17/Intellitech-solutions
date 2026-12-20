@@ -1,48 +1,130 @@
-# Single-firm pilot: API, worker and PostgreSQL on one private host.
-# The API binds to localhost only; put it behind an identity-aware proxy or VPN (see README).
+# Production stack for one firm on one private host (see docs/deployment.md).
+#
+#   browser ──SSM port forward──▶ 127.0.0.1:4180 oauth2-proxy (SSO + MFA) ──▶ api ──▶ db, clamav
+#                                                                         worker ×2 / scheduler ──▶ db, clamav
+#
+# Only oauth2-proxy is published, and only on the host's loopback. The database is on an internal network
+# with no route out. Images come from ECR by immutable tag (INTELLITECH_IMAGE); nothing is built on the host.
+# AWS deployments add docker-compose.aws.yml (CloudWatch logging). Local runs: see README "Local".
+
+x-app: &app
+  image: ${INTELLITECH_IMAGE:-intellitech:local}
+  env_file: .env
+  environment:
+    INTELLITECH_ENVIRONMENT: production
+    INTELLITECH_DATABASE_URL: postgresql+psycopg://intellitech:${POSTGRES_PASSWORD}@db:5432/intellitech
+    INTELLITECH_DOCUMENT_STORE_PATH: /data/documents
+    INTELLITECH_AUTH_MODE: proxy
+    INTELLITECH_MALWARE_SCANNER: clamav
+    INTELLITECH_CLAMAV_HOST: clamav
+  volumes:
+    - appdata:/data
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  networks: [backend, egress]
+  depends_on:
+    db: { condition: service_healthy }
+    clamav: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
 services:
   db:
-    image: postgres:16
+    image: postgres:16.6-bookworm
     environment:
       POSTGRES_DB: intellitech
       POSTGRES_USER: intellitech
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --data-checksums
     volumes:
       - pgdata:/var/lib/postgresql/data
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 128m
+    mem_limit: 512m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U intellitech"]
+      test: ["CMD-SHELL", "pg_isready -U intellitech -d intellitech"]
       interval: 5s
-      retries: 10
+      retries: 20
+    restart: unless-stopped
+    networks: [backend]
+
+  clamav:
+    # Official image: clamd + freshclam (signature updates need egress). Needs about 1.2 GB of memory.
+    image: clamav/clamav:1.4.1
+    volumes:
+      - clamdb:/var/lib/clamav
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1600m
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s   # first start downloads the signature database
+      retries: 5
+    restart: unless-stopped
+    networks: [backend, egress]
+
+  migrate:
+    <<: *app
+    command: ["intellitech-migrate", "upgrade"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 256m
 
   api:
-    build: .
-    env_file: .env
-    environment:
-      INTELLITECH_DATABASE_URL: postgresql+psycopg://intellitech:${POSTGRES_PASSWORD}@db:5432/intellitech
-      INTELLITECH_DOCUMENT_STORE_PATH: /data/documents
-    volumes:
-      - appdata:/data
-    ports:
-      - "127.0.0.1:8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
+    <<: *app
+    mem_limit: 384m
 
   worker:
-    build: .
+    <<: *app
     command: ["intellitech-worker"]
-    env_file: .env
-    environment:
-      INTELLITECH_DATABASE_URL: postgresql+psycopg://intellitech:${POSTGRES_PASSWORD}@db:5432/intellitech
-      INTELLITECH_DOCUMENT_STORE_PATH: /data/documents
-    volumes:
-      - appdata:/data
-    depends_on:
-      db:
-        condition: service_healthy
     deploy:
-      replicas: 2
+      replicas: ${WORKER_REPLICAS:-2}
+    mem_limit: 384m
+    stop_grace_period: 60s   # finishes the current job on SIGTERM
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; p=os.environ['INTELLITECH_HEARTBEAT_FILE']; sys.exit(0 if time.time()-float(open(p).read())<120 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  scheduler:
+    <<: *app
+    command: ["intellitech-scheduler"]
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 60s
+
+  oauth2-proxy:
+    # SSO in front of everything. Config is rendered from .env by deploy/render-config.sh.
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+    command: ["--alpha-config=/etc/oauth2-proxy/alpha.yaml", "--config=/etc/oauth2-proxy/oauth2-proxy.cfg"]
+    volumes:
+      - ./deploy/runtime:/etc/oauth2-proxy:ro
+    ports:
+      - "127.0.0.1:4180:4180"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [backend, egress]
+
+networks:
+  backend:
+    internal: true   # no route to the internet: the database never talks to the outside
+  egress: {}
 
 volumes:
   pgdata:
   appdata:
+  clamdb:

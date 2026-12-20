@@ -58,6 +58,19 @@ class Tenant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class Membership(Base):
+    """Who may act for a firm, and with which role. Identity comes from SSO; the role comes from here."""
+
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_membership"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    role: Mapped[str] = mapped_column(String(20))  # viewer, staff, accountant, cpa, owner
+    created_by: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Client(Base):
     __tablename__ = "clients"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
@@ -90,6 +103,9 @@ class Job(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=5)
     next_run_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    # Lease: a running job whose worker died is reclaimed after this time.
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    locked_by: Mapped[str | None] = mapped_column(String(120))
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

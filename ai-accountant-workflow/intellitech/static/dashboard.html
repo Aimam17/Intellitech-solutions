@@ -37,8 +37,8 @@
 <header>
   <h1>Intellitech review queue</h1>
   <input id="tenant" placeholder="Tenant ID" size="34">
-  <input id="key" placeholder="API key (if set)" type="password">
-  <input id="who" placeholder="Your name (for approvals)">
+  <input id="key" placeholder="API key (development only)" type="password">
+  <span id="who" class="muted"></span>
   <button class="primary" onclick="load()">Load</button>
   <span id="status" class="muted"></span>
 </header>
@@ -51,16 +51,29 @@
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function remember(){ try { localStorage.setItem("it.tenant",$("tenant").value); localStorage.setItem("it.who",$("who").value); } catch(e){} }
-try { $("tenant").value = localStorage.getItem("it.tenant")||""; $("who").value = localStorage.getItem("it.who")||""; } catch(e){}
+function remember(){ try { localStorage.setItem("it.tenant",$("tenant").value); } catch(e){} }
+try { $("tenant").value = localStorage.getItem("it.tenant")||""; } catch(e){}
 
+function headers() {
+  const h = {"Content-Type":"application/json"};
+  if ($("key").value) h["X-API-Key"] = $("key").value;  // development only; production signs in via SSO
+  return h;
+}
 async function api(path, opts={}) {
-  const headers = {"Content-Type":"application/json"};
-  if ($("key").value) headers["X-API-Key"] = $("key").value;
-  const r = await fetch(`/tenants/${encodeURIComponent($("tenant").value)}${path}`, {...opts, headers});
+  const r = await fetch(`/tenants/${encodeURIComponent($("tenant").value)}${path}`, {...opts, headers: headers(), credentials: "same-origin"});
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   return r.json();
 }
+async function whoami() {
+  try {
+    const r = await fetch("/me", {headers: headers(), credentials: "same-origin"});
+    if (!r.ok) { $("who").textContent = "not signed in"; return; }
+    const me = await r.json();
+    $("who").textContent = "Signed in as " + me.email;
+    if (!$("tenant").value && me.memberships.length === 1) $("tenant").value = me.memberships[0].tenant_id;
+  } catch (e) { $("who").textContent = ""; }
+}
+whoami();
 
 async function load() {
   remember();
@@ -98,8 +111,7 @@ async function load() {
 }
 
 async function decide(id, approve, action) {
-  if (!$("who").value) { alert("Enter your name first: approvals are recorded against it."); return; }
-  const body = {approve, decided_by: $("who").value};
+  const body = {approve};  // recorded against the signed-in user
   if (approve && action === "transaction.categorize_uncertain") body.overrides = {category: $("cat-"+id).value};
   try { await api(`/approvals/${id}/decision`, {method:"POST", body: JSON.stringify(body)}); load(); }
   catch (e) { alert(e.message); }

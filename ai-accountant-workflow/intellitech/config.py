@@ -8,6 +8,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="INTELLITECH_", env_file=".env", extra="ignore")
 
+    # "development" allows stand-ins and the shared API key; "production" refuses to start without real
+    # providers, PostgreSQL, SSO and malware scanning (see intellitech/checks.py).
+    environment: str = "development"
+
+    # Identity. "proxy": SSO + MFA at oauth2-proxy, which forwards the signed-in email together with a
+    # shared secret only the proxy knows. "api_key": one shared key, development only.
+    auth_mode: str = "api_key"
+    proxy_secret: str | None = None
+    proxy_email_header: str = "X-Forwarded-Email"
+    # Emails allowed to create firms and manage memberships everywhere (comma separated).
+    platform_admins: str = ""
+
     # Storage
     database_url: str = "sqlite:///./intellitech.db"
     document_store: str = "local"  # "local" or "s3"
@@ -47,7 +59,30 @@ class Settings(BaseSettings):
     # Queue
     max_job_attempts: int = 5
     retry_base_seconds: float = 2.0
-    api_key: str | None = None  # when set, the API requires header X-API-Key
+    job_lease_seconds: int = 900  # a running job not finished by then is reclaimed by another worker
+    api_key: str | None = None  # auth_mode=api_key: the API requires header X-API-Key
+
+    # Malware scanning: "clamav" (clamd INSTREAM) or "basic" (signature check, development only).
+    malware_scanner: str = "basic"
+    clamav_host: str = "clamav"
+    clamav_port: int = 3310
+
+    # HTTP limits
+    max_upload_mb: int = 25
+    rate_limit_per_minute: int = 300  # per signed-in user (or client IP before sign-in)
+
+    # In-process scheduler (intellitech-scheduler): mail polling and the two daily jobs per firm.
+    poll_mail_minutes: int = 5
+    daily_briefing_at: str = "08:00"
+    daily_report_at: str = "16:30"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+    @property
+    def platform_admin_emails(self) -> set[str]:
+        return {e.strip().lower() for e in self.platform_admins.split(",") if e.strip()}
 
 
 @lru_cache

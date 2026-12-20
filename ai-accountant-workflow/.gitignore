@@ -12,3 +12,6 @@ data/
 *.tfstate.*
 client_secret*.json
 *token*.json
+
+# Rendered at deploy time from .env (contains secrets)
+deploy/runtime/

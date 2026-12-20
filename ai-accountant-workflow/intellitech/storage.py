@@ -40,12 +40,53 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class ScannerUnavailable(Exception):
+    """The malware scanner could not be reached. Intake fails closed: the file is not accepted."""
+
+
+def clamav_scan(data: bytes, host: str, port: int, timeout: float = 30.0) -> str | None:
+    """Scan with clamd's INSTREAM command. Returns the signature name if infected, else None."""
+    import socket
+    import struct
+
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.sendall(b"zINSTREAM\0")
+            for i in range(0, len(data), 1 << 16):
+                chunk = data[i:i + (1 << 16)]
+                sock.sendall(struct.pack(">I", len(chunk)) + chunk)
+            sock.sendall(struct.pack(">I", 0))
+            reply = b""
+            while not reply.endswith(b"\0"):
+                part = sock.recv(4096)
+                if not part:
+                    break
+                reply += part
+    except OSError as e:
+        raise ScannerUnavailable(f"ClamAV unavailable: {e}") from e
+    text = reply.rstrip(b"\0").decode(errors="replace")
+    if text.endswith("OK"):
+        return None
+    if text.endswith("FOUND"):
+        return text.split(":", 1)[-1].removesuffix("FOUND").strip()
+    raise ScannerUnavailable(f"ClamAV error: {text}")  # e.g. size limit exceeded: fail closed
+
+
 def scan_for_malware(data: bytes) -> None:
-    """Baseline signature check. Plug ClamAV (clamd INSTREAM) or a managed scanner in production."""
-    if EICAR in data:
-        raise IntakeRejected("malware signature detected (EICAR test file)")
+    """Executables are never accepted. Then ClamAV (production) or the EICAR baseline (development)."""
+    from intellitech.config import get_settings
+
+    settings = get_settings()
     if data[:2] == b"MZ" or data[:4] == b"\x7fELF":
         raise IntakeRejected("executable content is not accepted")
+    if settings.malware_scanner == "clamav":
+        # ScannerUnavailable propagates: the API answers 503 and the worker retries with backoff.
+        found = clamav_scan(data, settings.clamav_host, settings.clamav_port)
+        if found:
+            raise IntakeRejected(f"malware detected ({found})")
+        return
+    if EICAR in data:
+        raise IntakeRejected("malware signature detected (EICAR test file)")
 
 
 def validate_upload(filename: str, mime_type: str, data: bytes) -> str:

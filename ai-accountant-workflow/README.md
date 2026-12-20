@@ -4,9 +4,11 @@ Six AI workers that handle email, documents, bookkeeping prep, scheduling and mo
 midsize U.S. accounting firm. Accountants stay responsible for professional judgment and every financial
 decision. This repository is the first build of the *AI Accounting Automation* proposal (December 2026).
 
-> **Status: pilot skeleton.** The full workflow runs end to end against in-memory stand-ins for Gmail and
-> Calendar, and the real Gmail, Google Calendar and Claude adapters are written. Before any real taxpayer data
-> touches it, complete the compliance review in [Before the pilot](#before-the-pilot).
+> **Status: deployment-ready for a single-firm pilot.** Sign-in through the firm's Google Workspace SSO (with
+> 2-Step Verification), role-based access per firm, database migrations, ClamAV scanning, crash-safe job leases,
+> a pinned-image deploy over SSM with automatic rollback, nightly backups and CloudWatch alarms. CI runs the real
+> production stack on every change. Before any real taxpayer data touches it, complete the compliance review in
+> [Before the pilot](#before-the-pilot). Operator guide: [docs/deployment.md](docs/deployment.md).
 
 ## The six workers
 
@@ -78,6 +80,11 @@ The policy is enforced in several layers, not only in the prompt:
 - **Audit trail.** `audit_events` records who did what, by job, approval and correlation id. It redacts
   SSNs, account numbers and message bodies.
 - **Tenant isolation.** Every row carries a `tenant_id`, and every API route and worker lookup checks it.
+- **Identity and roles.** In production, staff sign in through oauth2-proxy with the firm's Google Workspace
+  account. The proxy forwards the verified email with a secret only it knows, so nothing else can claim an
+  identity. Each person has one role per firm (viewer, staff, accountant, cpa, owner). An approval is recorded
+  against the signed-in person, never a typed name, and needs at least the role the policy names for that action.
+  Someone who isn't a member of a firm gets the same "not found" as for a firm that doesn't exist.
 
 ## Reliability
 
@@ -92,7 +99,10 @@ These are the requirements from section 05 of the proposal. Jobs persist in the 
   still waiting. An email is marked sent only after Gmail returns the sent message id.
 - **All or nothing.** If a worker fails partway through, everything it wrote in that run is rolled back.
 
-On PostgreSQL, workers claim jobs with `FOR UPDATE SKIP LOCKED`, so you can run several side by side.
+On PostgreSQL, workers claim jobs with `FOR UPDATE SKIP LOCKED`, so you can run several side by side. Each
+claimed job carries a lease: if a worker dies mid-job, another worker picks the job up when the lease runs out,
+and a job that was already on its last attempt goes to the dead-letter state instead. Workers finish their
+current job before stopping on `SIGTERM`.
 
 ## Running it
 
@@ -102,9 +112,10 @@ All commands run from `ai-accountant-workflow/`.
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                                   # 34 tests
+pytest -q                                   # 66 tests
 uvicorn intellitech.api:app --reload        # API + review dashboard at http://localhost:8000/
 intellitech-worker                          # in a second terminal
+intellitech-scheduler                       # optional: mail polling + daily jobs
 ```
 
 Create a firm and a client, then simulate an inbound email:
@@ -117,6 +128,10 @@ curl -s -XPOST localhost:8000/tenants/$T/clients -H 'content-type: application/j
 curl -s -XPOST localhost:8000/tenants/$T/email/simulate -H 'content-type: application/json' \
       -d '{"sender":"maria@gomezdesign.com","subject":"Meeting","body":"Can we meet next week?"}'
 ```
+
+Locally the API runs in development mode: no sign-in, and each caller is treated as a platform administrator
+(add `X-User-Email: you@example.com` to act as someone specific). Set `INTELLITECH_API_KEY` to require a key.
+None of this is available in production.
 
 The stand-in mailbox and calendar keep their state in `./data/fake`, so the API and the worker share them.
 Open `http://localhost:8000/` and paste in the tenant id. You'll see the review queue and can approve
@@ -140,56 +155,50 @@ or reject each item there. The interactive API docs are at `/docs`.
    INTELLITECH_ANTHROPIC_API_KEY=...
    ```
 
-4. Schedule `POST /tenants/{id}/schedule/poll-mail` every few minutes. Add `daily-briefing` at 8:00 and
-   `daily-report` at 16:30. Use EventBridge Scheduler in AWS, or cron locally.
+4. Run `intellitech-scheduler`. It polls mail every `INTELLITECH_POLL_MAIL_MINUTES` and runs the briefing at
+   `INTELLITECH_DAILY_BRIEFING_AT` and the report at `INTELLITECH_DAILY_REPORT_AT` on business days, in the firm's
+   time zone. The production stack runs it as its own container.
 
 Processed Gmail messages get the label `Intellitech/Processed`. Quarantined messages get
 `Intellitech/Quarantine` and are moved out of the inbox; nothing is deleted.
 
 ### AWS pilot
 
-`infra/terraform` builds the single-firm pilot described in section 08 of the proposal:
+`infra/terraform` builds the single-firm pilot from section 08 of the proposal, hardened for real client data:
 
-- one encrypted EC2 host (`t3.small`, IMDSv2) that accepts **no inbound traffic** — staff reach it through
-  SSM port forwarding;
-- a KMS key with rotation;
-- an S3 document bucket that is versioned, encrypted with that KMS key, accepts TLS only and blocks public
-  access;
+- one encrypted EC2 host (`t3.medium`, IMDSv2, termination protection) that accepts **no inbound traffic**. Staff
+  reach the dashboard through SSM port forwarding to oauth2-proxy;
+- images in ECR (immutable tags, scanned on push), deployed by a GitHub workflow through OIDC and SSM, with no
+  stored AWS keys and no code built on the host;
+- a KMS key with rotation for the volume, documents, backups, logs and images;
+- an S3 document bucket that is versioned, KMS-encrypted, TLS-only and blocks public access, plus an ops bucket for
+  release bundles and nightly database backups;
 - Secrets Manager for the `.env` file;
-- daily AWS Backup;
-- CloudTrail, including S3 data events on the document bucket;
-- GuardDuty.
+- CloudTrail (including S3 data events), GuardDuty, VPC flow logs, CloudWatch alarms emailed to you, AWS Backup and
+  weekly Patch Manager updates.
 
-```bash
-cd infra/terraform
-cp terraform.tfvars.example terraform.tfvars   # set tenant_slug
-terraform init && terraform apply
-# put your .env contents in the app-env secret, then reboot the instance
-aws ssm start-session --target <instance_id> --document-name AWS-StartPortForwardingSession \
-  --parameters portNumber=8000,localPortNumber=8000
-```
-
-Set `INTELLITECH_DOCUMENT_STORE=s3` and the bucket and KMS key from the Terraform outputs to store
-documents in S3 rather than on the host's volume.
+Setup, deploys, monitoring, backups, restore and rollback: **[docs/deployment.md](docs/deployment.md)**.
 
 ## API summary
 
-All routes below sit under `/tenants/{tenant_id}`. If `INTELLITECH_API_KEY` is set, each request needs the
-header `X-API-Key`.
+All routes below sit under `/tenants/{tenant_id}` and check the caller's role in that firm (see the table in
+[docs/deployment.md](docs/deployment.md#5-first-firm-and-first-users)). `GET /me` shows who you are signed in as.
+`/health` (liveness) and `/ready` (database, migrations, ClamAV) need no sign-in.
 
 | Route | Purpose |
 |---|---|
+| `GET /members`, `PUT /members`, `DELETE /members/{email}` | Who may act for the firm, and in which role (owner) |
 | `POST /clients`, `PATCH /clients/{id}` | Manage clients, verified addresses, and the approved return-status text |
 | `POST /email/poll`, `POST /email/simulate` | Poll the mailbox (`simulate` is for local testing only) |
 | `POST /documents` | Upload a document through the secure portal (multipart) |
-| `GET /approvals`, `POST /approvals/{id}/decision` | The review queue. For category reviews, pass `{"overrides":{"category":"Travel"}}` |
+| `GET /approvals`, `POST /approvals/{id}/decision` | The review queue: `{"approve": true}`. For category reviews, add `"overrides":{"category":"Travel"}` |
 | `GET /workflows/{correlation_id}` | Status of one request: `in_progress`, `awaiting_approval`, `complete` or `needs_attention` |
 | `GET /jobs`, `POST /jobs/{id}/replay` | Jobs and dead-letter replay |
 | `GET /tasks`, `PATCH /tasks/{id}` | Follow-ups for staff |
 | `GET /transactions`, `GET /reports/expenses?client_id=&period=YYYY-MM&format=csv` | Bookkeeping staging and the draft expense report |
 | `POST /appointments/{id}/book` | Book the slot the client picked |
 | `GET /reports/daily`, `GET /audit` | Monitoring metrics and the audit trail |
-| `POST /schedule/{daily-briefing,daily-report,poll-mail}` | Endpoints for the scheduler |
+| `POST /schedule/{daily-briefing,daily-report,poll-mail}` | Run a scheduled job now (the scheduler process does this on its own) |
 
 ## What's not built yet
 
@@ -200,14 +209,14 @@ These are deliberately left for later phases, following the proposal's "build fi
   period.
 - **OCR for scanned files and images.** These are filed and flagged `needs_review`. Plug Textract or
   Tesseract into `storage.extract_text`.
-- **ClamAV.** `scan_for_malware` is a baseline signature check. Replace it with clamd or a managed scanner.
-- **SSO + MFA.** Put the dashboard behind an identity-aware proxy (Google Workspace / Entra ID). The API key
-  is a stopgap for the pilot.
+- **Microsoft Entra ID sign-in.** oauth2-proxy is configured for Google Workspace. Entra ID is a provider change
+  in `deploy/render-config.sh`.
 - **Outlook / Microsoft 365, Excel, the voice receptionist, DocuSign, Stripe and practice-management
   integrations.** Each one plugs in behind the existing `MailProvider`, `CalendarProvider` or
   `LedgerAdapter` interfaces.
-- **Database migrations.** Tables are created at startup. Add Alembic before the schema changes with real
-  data in it.
+- **High availability.** One host and one PostgreSQL. AWS recovers the instance from hardware failure and the
+  database is backed up nightly and before each deploy, but there is no hot standby. Move to RDS and ECS Fargate
+  when more than one firm depends on it.
 - **A queue service.** The pilot uses a queue table in PostgreSQL. The proposal's SQS/EventBridge setup
   can replace it as volume grows.
 

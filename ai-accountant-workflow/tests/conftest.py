@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from sqlalchemy import select
 
@@ -7,10 +9,14 @@ from intellitech.db import init_db, session_scope
 from intellitech.models import Client, Job, JobStatus, Tenant, utcnow
 from intellitech.worker import run_until_idle
 
+# CI also runs the suite against PostgreSQL (SKIP LOCKED, leases, enum types): set INTELLITECH_TEST_DATABASE_URL.
+PG_URL = os.environ.get("INTELLITECH_TEST_DATABASE_URL")
+
 
 @pytest.fixture(autouse=True)
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("INTELLITECH_DATABASE_URL", f"sqlite:///{tmp_path}/test.db")
+    db_url = PG_URL or f"sqlite:///{tmp_path}/test.db"
+    monkeypatch.setenv("INTELLITECH_DATABASE_URL", db_url)
     monkeypatch.setenv("INTELLITECH_DOCUMENT_STORE_PATH", str(tmp_path / "docs"))
     monkeypatch.setenv("INTELLITECH_LLM_PROVIDER", "fake")
     monkeypatch.setenv("INTELLITECH_MAIL_PROVIDER", "fake")
@@ -19,7 +25,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("INTELLITECH_FAKE_STATE_DIR", str(tmp_path / "fake"))
     get_settings.cache_clear()
     providers.reset_fakes()
-    init_db(f"sqlite:///{tmp_path}/test.db")
+    if PG_URL:
+        from intellitech.db import Base, get_engine
+
+        engine = get_engine(PG_URL)
+        with engine.begin() as c:
+            c.exec_driver_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        Base.metadata.create_all(engine)
+    else:
+        init_db(db_url)
     yield
     get_settings.cache_clear()
 

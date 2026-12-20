@@ -1,0 +1,16 @@
+# AWS host override: container logs go to CloudWatch (log group from Terraform), not local files.
+x-logging: &cloudwatch
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-group: ${LOG_GROUP}
+    tag: "{{.Name}}"
+
+services:
+  db: { logging: *cloudwatch }
+  clamav: { logging: *cloudwatch }
+  migrate: { logging: *cloudwatch }
+  api: { logging: *cloudwatch }
+  worker: { logging: *cloudwatch }
+  scheduler: { logging: *cloudwatch }
+  oauth2-proxy: { logging: *cloudwatch }

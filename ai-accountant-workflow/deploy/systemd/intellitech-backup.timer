@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Intellitech database backup
+
+[Timer]
+OnCalendar=*-*-* 06:30:00 UTC
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

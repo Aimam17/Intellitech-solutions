@@ -1,0 +1,9 @@
+[Unit]
+Description=Intellitech nightly PostgreSQL backup to S3
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/intellitech/host.env
+ExecStart=/opt/intellitech/current/deploy/backup.sh nightly

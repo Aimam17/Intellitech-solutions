@@ -1,9 +1,10 @@
 # Single-firm pilot on AWS (proposal section 08).
 #
 # One encrypted EC2 host runs the Docker Compose stack. It accepts no inbound traffic: staff reach the
-# dashboard through SSM port forwarding or an identity-aware proxy. Documents go to a KMS-encrypted S3
-# bucket, secrets to Secrets Manager, and CloudTrail + GuardDuty cover audit and threat detection.
-# For production, move to private subnets with a NAT/egress proxy, RDS, and ECS Fargate.
+# dashboard through SSM port forwarding to oauth2-proxy (SSO + MFA). Images come from ECR, releases and
+# database backups go to a KMS-encrypted ops bucket, documents to a KMS-encrypted S3 bucket, secrets to
+# Secrets Manager; CloudTrail, GuardDuty, VPC flow logs and CloudWatch alarms cover audit and detection.
+# Deploys run through SSM (deploy.tf). For more firms, move to private subnets, RDS and ECS Fargate.
 
 terraform {
   required_version = ">= 1.6"
@@ -71,16 +72,9 @@ resource "aws_security_group" "app" {
   vpc_id      = aws_vpc.main.id
 
   egress {
-    description = "HTTPS to Google, Anthropic and AWS APIs"
+    description = "HTTPS to Google, Anthropic, AWS APIs, OS updates and ClamAV signatures"
     from_port   = 443
     to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  egress {
-    description = "HTTP for OS package mirrors"
-    from_port   = 80
-    to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
@@ -91,6 +85,28 @@ resource "aws_kms_key" "main" {
   description             = "${local.name} data key"
   enable_key_rotation     = true
   deletion_window_in_days = 30
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AccountAdministration"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        Sid       = "CloudWatchLogs"
+        Effect    = "Allow"
+        Principal = { Service = "logs.${var.region}.amazonaws.com" }
+        Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+        Resource  = "*"
+        Condition = {
+          ArnLike = { "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:*" }
+        }
+      }
+    ]
+  })
 }
 
 resource "aws_kms_alias" "main" {
@@ -205,6 +221,31 @@ resource "aws_iam_role_policy" "app" {
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
         Resource = aws_secretsmanager_secret.app_env.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecr:GetAuthorizationToken"]
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+        Resource = aws_ecr_repository.app.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${aws_s3_bucket.ops.arn}/releases/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:PutObject"]
+        Resource = "${aws_s3_bucket.ops.arn}/db-backups/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+        Resource = "${aws_cloudwatch_log_group.app.arn}:*"
       }
     ]
   })
@@ -232,8 +273,13 @@ resource "aws_instance" "app" {
   iam_instance_profile   = aws_iam_instance_profile.app.name
 
   metadata_options {
-    http_tokens = "required" # IMDSv2 only
+    http_tokens                 = "required" # IMDSv2 only
+    http_put_response_hop_limit = 2          # containers reach the instance role (awslogs driver, S3 SDK)
+    instance_metadata_tags      = "disabled"
   }
+
+  monitoring              = true
+  disable_api_termination = var.termination_protection
 
   root_block_device {
     volume_size = var.disk_gb
@@ -242,10 +288,16 @@ resource "aws_instance" "app" {
     kms_key_id  = aws_kms_key.main.arn
   }
 
+  user_data_replace_on_change = false
   user_data = templatefile("${path.module}/user_data.sh", {
-    secret_arn = aws_secretsmanager_secret.app_env.arn
-    region     = var.region
-    repo_url   = var.repo_url
+    secret_arn      = aws_secretsmanager_secret.app_env.arn
+    region          = var.region
+    ops_bucket      = aws_s3_bucket.ops.bucket
+    ecr_url         = aws_ecr_repository.app.repository_url
+    kms_key_arn     = aws_kms_key.main.arn
+    log_group       = aws_cloudwatch_log_group.app.name
+    compose_version = var.compose_version
+    compose_sha256  = var.compose_sha256
   })
 
   tags = { Name = local.name, Backup = "daily" }
@@ -291,6 +343,33 @@ resource "aws_backup_selection" "app" {
 resource "aws_s3_bucket" "trail" {
   bucket        = "${local.name}-trail-${data.aws_caller_identity.current.account_id}"
   force_destroy = false
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "trail" {
+  bucket = aws_s3_bucket.trail.id
+  rule {
+    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "trail" {
+  bucket = aws_s3_bucket.trail.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "trail" {
+  bucket = aws_s3_bucket.trail.id
+  rule {
+    id     = "audit-retention"
+    status = "Enabled"
+    filter {}
+    transition {
+      days          = 90
+      storage_class = "GLACIER_IR"
+    }
+    expiration { days = var.audit_retention_days }
+    noncurrent_version_expiration { noncurrent_days = 30 }
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "trail" {
@@ -349,5 +428,6 @@ resource "aws_guardduty_detector" "main" {
 
 resource "aws_cloudwatch_log_group" "app" {
   name              = "/intellitech/${local.name}"
-  retention_in_days = 90
+  retention_in_days = var.log_retention_days
+  kms_key_id        = aws_kms_key.main.arn
 }
