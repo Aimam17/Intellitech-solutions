@@ -54,7 +54,7 @@ services:
 
   clamav:
     # Official image: clamd + freshclam (signature updates need egress). Needs about 1.2 GB of memory.
-    image: clamav/clamav:1.4.1
+    image: clamav/clamav:1.4   # 1.4 release line; patch releases arrive on redeploy
     volumes:
       - clamdb:/var/lib/clamav
     security_opt: ["no-new-privileges:true"]
