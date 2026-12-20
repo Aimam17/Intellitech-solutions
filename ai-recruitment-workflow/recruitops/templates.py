@@ -1,0 +1,51 @@
+"""Approved message templates. Agents fill them in; they never improvise the legal parts."""
+
+from __future__ import annotations
+
+OPT_OUT = ("\n\n—\nYou are receiving this because of your application or professional profile. Reply "
+           "\"unsubscribe\" and we will not contact you again.")
+
+TEMPLATES: dict[str, tuple[str, str]] = {
+    "portal_access": ("Your application with {agency}",
+                      "Hi {first_name},\n\nHere is your private link to see and manage your application for {role}, "
+                      "approve or decline next steps, and control how your data is used:\n{link}\n\n"
+                      "The link expires in {days} days.\n\n{sender}"),
+    "consent_request": ("Next step for {role}",
+                        "Hi {first_name},\n\nThanks for your interest in {role}. Before we review your application, "
+                        "please confirm how we may use your information and upload or confirm your résumé:\n{link}\n\n{sender}"),
+    "assessment_invite": ("Technical exercise for {role}",
+                          "Hi {first_name},\n\nThe next step for {role} is a short, standardized exercise that every "
+                          "candidate for this role completes: \"{title}\" (about {minutes} minutes). Please submit it by "
+                          "{due}.\n\nOpen it here: {link}\n\nIf you need an accommodation (extra time or another format), "
+                          "use the same link to ask — it will not affect your application.\n\n{sender}"),
+    "interview_slots": ("Interview times for {role}",
+                        "Hi {first_name},\n\nPlease pick a time for your {kind} interview for {role} ({minutes} minutes):"
+                        "\n{link}\n\nIf none of the times work, or you need an accommodation, tell us on the same page."
+                        "\n\n{sender}"),
+    "interview_confirmed": ("Interview confirmed: {role}",
+                            "Hi {first_name},\n\nYour {kind} interview for {role} is confirmed for {when} ({tz}). A "
+                            "calendar invitation follows.\n\n{sender}"),
+    "submission_approval": ("May we present you to {employer}?",
+                            "Hi {first_name},\n\nWe would like to present your application for {role} at {employer}. We "
+                            "only do this with your approval. Please review the summary we would send and approve or "
+                            "decline here:\n{link}\n\n{sender}"),
+    "employer_new_candidate": ("Candidate for {role}: review in your portal",
+                               "Hi {contact_name},\n\n{agency} has presented a candidate for {role}. Review the profile, "
+                               "evidence summary and record your decision here:\n{link}\n\n{sender}"),
+    "status_update": ("Update on {role}", "Hi {first_name},\n\n{text}\n\n{sender}"),
+}
+
+# Messages that are transactional for an engaged candidate (may auto-send when policy allows).
+TRANSACTIONAL = {"portal_access", "consent_request", "assessment_invite", "interview_slots", "interview_confirmed",
+                 "submission_approval", "status_update"}
+
+
+class _Default(dict):
+    def __missing__(self, key):
+        return ""
+
+
+def render(name: str, **values) -> tuple[str, str]:
+    subject, body = TEMPLATES[name]
+    values = _Default({k: ("" if v is None else v) for k, v in values.items()})
+    return subject.format_map(values), body.format_map(values)

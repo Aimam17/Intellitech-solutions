@@ -1,0 +1,708 @@
+"""Data model. Every row carries tenant_id (the agency), so each agency's data stays isolated.
+
+Design rules the schema enforces or makes visible:
+- No score, rank or fit field exists for candidates. AI output is stored as per-requirement evidence with quotes
+  (EvidenceReport) and a person makes every decision (Application.stage changes are attributed to a user).
+- Voluntary demographic self-identification lives in its own table (DemographicResponse). It is used only for
+  bias monitoring and audits and is never passed to a model or shown on review screens.
+- Clearance is stored either as the candidate's own statement or as a human-verified status, never inferred.
+- Every candidate record names where it came from (CandidateSource) and, for purchased data, the licence.
+"""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from recruitops.db import Base
+
+
+def _id() -> str:
+    return uuid.uuid4().hex
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+# ---------------------------------------------------------------------------------------------- platform
+class JobStatus(str, enum.Enum):
+    pending = "pending"
+    running = "running"
+    waiting_approval = "waiting_approval"
+    succeeded = "succeeded"
+    failed = "failed"  # will retry
+    dead = "dead"  # gave up; needs a person
+
+
+class ApprovalStatus(str, enum.Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+
+
+class Tenant(Base):
+    """A recruitment agency (the founder's own agency is the first tenant; SaaS customers are others)."""
+
+    __tablename__ = "tenants"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    plan: Mapped[str] = mapped_column(String(30), default="internal")  # internal, starter, professional, enterprise, managed
+    subscription_status: Mapped[str] = mapped_column(String(30), default="active")
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(80))
+    # White-label: display name, sender name, primary colour, logo URL, support email, portal footer.
+    branding: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Published AI-use statement shown in notices and on the candidate portal (versioned in compliance.py).
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Membership(Base):
+    """Who works for the agency, with which role. Identity comes from SSO; the role comes from here."""
+
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_membership"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    role: Mapped[str] = mapped_column(String(20))  # viewer, coordinator, recruiter, lead, owner
+    # Compliance officers may see demographic statistics and bias reports; nobody else can.
+    compliance_officer: Mapped[bool] = mapped_column(Boolean, default=False)
+    commission_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal(0))
+    created_by: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_job_idem"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    type: Mapped[str] = mapped_column(String(80), index=True)
+    bot: Mapped[str] = mapped_column(String(40), index=True)
+    status: Mapped[JobStatus] = mapped_column(Enum(JobStatus), default=JobStatus.pending, index=True)
+    priority: Mapped[int] = mapped_column(Integer, default=5)  # 1 = most urgent
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict | None] = mapped_column(JSON)
+    idempotency_key: Mapped[str] = mapped_column(String(200))
+    correlation_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"))
+    candidate_id: Mapped[str | None] = mapped_column(ForeignKey("candidates.id"))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    locked_by: Mapped[str | None] = mapped_column(String(120))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"))
+    action: Mapped[str] = mapped_column(String(80))
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), index=True)
+    summary: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[ApprovalStatus] = mapped_column(Enum(ApprovalStatus), default=ApprovalStatus.pending)
+    requested_by: Mapped[str] = mapped_column(String(40))
+    required_role: Mapped[str] = mapped_column(String(40), default="recruiter")
+    decided_by: Mapped[str | None] = mapped_column(String(320))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AuditEvent(Base):
+    """Append-only record of who did what. Holds references and decisions, not résumé text."""
+
+    __tablename__ = "audit_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    actor: Mapped[str] = mapped_column(String(320))
+    action: Mapped[str] = mapped_column(String(120))
+    entity_type: Mapped[str | None] = mapped_column(String(60))
+    entity_id: Mapped[str | None] = mapped_column(String(64))
+    correlation_id: Mapped[str | None] = mapped_column(String(32))
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class Task(Base):
+    """Work for a person: review evidence, investigate a discrepancy, send an explanation, follow up."""
+
+    __tablename__ = "tasks"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str | None] = mapped_column(ForeignKey("candidates.id"))
+    application_id: Mapped[str | None] = mapped_column(ForeignKey("applications.id"))
+    kind: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(300))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    assignee: Mapped[str | None] = mapped_column(String(320))
+    status: Mapped[str] = mapped_column(String(30), default="open")
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    closed_by: Mapped[str | None] = mapped_column(String(320))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class LlmUsage(Base):
+    __tablename__ = "llm_usage"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    bot: Mapped[str] = mapped_column(String(40))
+    purpose: Mapped[str] = mapped_column(String(80))
+    model: Mapped[str] = mapped_column(String(80))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(10, 5), default=Decimal(0))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class PortalToken(Base):
+    """Magic-link access for candidates and employer contacts. Only a hash is stored."""
+
+    __tablename__ = "portal_tokens"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    subject_type: Mapped[str] = mapped_column(String(20))  # candidate, employer_contact
+    subject_id: Mapped[str] = mapped_column(String(32), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- employers
+class Employer(Base):
+    """A hiring company the agency works for (or a prospect from business discovery)."""
+
+    __tablename__ = "employers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    domain: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="prospect")  # prospect, active, paused
+    # Recruitment agreement terms (employer-paid direct hire)
+    agreement_ref: Mapped[str | None] = mapped_column(String(120))
+    agreement_signed_on: Mapped[date | None] = mapped_column(Date)
+    fee_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("15.00"))
+    guarantee_days: Mapped[int] = mapped_column(Integer, default=90)
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=30)
+    # Where submissions go: "portal" (employer portal) or "greenhouse" (their ATS via Harvest v3)
+    ats: Mapped[str] = mapped_column(String(20), default="portal")
+    ats_config: Mapped[dict] = mapped_column(JSON, default=dict)  # e.g. {"source_id": 123}; credentials live in secrets
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
+    billing_email: Mapped[str | None] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class EmployerContact(Base):
+    __tablename__ = "employer_contacts"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    employer_id: Mapped[str] = mapped_column(ForeignKey("employers.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(320))
+    title: Mapped[str | None] = mapped_column(String(200))
+    can_decide: Mapped[bool] = mapped_column(Boolean, default=True)  # may record hiring decisions in the portal
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Lead(Base):
+    """Business discovery: a company that is hiring for roles the agency recruits for."""
+
+    __tablename__ = "leads"
+    __table_args__ = (UniqueConstraint("tenant_id", "source", "source_ref", name="uq_lead_source"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    company: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(40))  # greenhouse_board, lever, manual
+    source_ref: Mapped[str] = mapped_column(String(300))  # posting id or URL
+    job_title: Mapped[str] = mapped_column(String(300))
+    job_url: Mapped[str | None] = mapped_column(String(600))
+    location: Mapped[str | None] = mapped_column(String(200))
+    focus_area: Mapped[str | None] = mapped_column(String(60))  # cloud_devops, security, data, ...
+    brief: Mapped[str | None] = mapped_column(Text)  # AI-prepared, for the founder's sales call
+    status: Mapped[str] = mapped_column(String(20), default="new")  # new, researching, contacted, qualified, dropped
+    employer_id: Mapped[str | None] = mapped_column(ForeignKey("employers.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Requisition(Base):
+    """An open role. Criteria are written as job-related requirements and approved by a person before use."""
+
+    __tablename__ = "requisitions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    employer_id: Mapped[str] = mapped_column(ForeignKey("employers.id"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    location: Mapped[str | None] = mapped_column(String(200))  # city/state or "Remote (US)"; never a ZIP code
+    work_mode: Mapped[str] = mapped_column(String(20), default="hybrid")  # remote, hybrid, onsite
+    salary_min: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    salary_max: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    # [{"id": "c1", "text": "...", "kind": "required|preferred", "category": "skill|certification|experience|education|clearance"}]
+    criteria: Mapped[list] = mapped_column(JSON, default=list)
+    criteria_version: Mapped[int] = mapped_column(Integer, default=0)
+    criteria_approved_by: Mapped[str | None] = mapped_column(String(320))
+    criteria_approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, open, on_hold, filled, closed
+    # Jurisdictions whose AI-in-hiring rules apply (where the job is, or where candidates are): NYC, CO, IL, CA
+    jurisdictions: Mapped[list] = mapped_column(JSON, default=list)
+    clearance_required: Mapped[str | None] = mapped_column(String(40))  # e.g. "Secret", "TS/SCI"; verified, never inferred
+    lcat_id: Mapped[str | None] = mapped_column(ForeignKey("lcats.id"))
+    assessment_ids: Mapped[list] = mapped_column(JSON, default=list)  # frozen when opened: same exercise for every candidate
+    interview_guide: Mapped[dict] = mapped_column(JSON, default=dict)  # structured questions, same for every candidate
+    fee_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # overrides the employer agreement
+    owner: Mapped[str | None] = mapped_column(String(320))  # recruiter responsible
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime)
+    filled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- candidates
+class DataLicense(Base):
+    """Where purchased or licensed candidate data came from, and what it may be used for."""
+
+    __tablename__ = "data_licenses"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(120))
+    license_ref: Mapped[str] = mapped_column(String(200))
+    permitted_uses: Mapped[list] = mapped_column(JSON, default=list)  # recruiting_outreach, enrichment, ...
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Candidate(Base):
+    __tablename__ = "candidates"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_candidate_email"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    first_name: Mapped[str] = mapped_column(String(120))
+    last_name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    city: Mapped[str | None] = mapped_column(String(120))
+    region: Mapped[str | None] = mapped_column(String(80))  # state/province; ZIP codes are not collected
+    country: Mapped[str | None] = mapped_column(String(2))
+    headline: Mapped[str | None] = mapped_column(String(300))
+    skills_text: Mapped[str] = mapped_column(Text, default="")  # searchable summary (candidate- or recruiter-provided)
+    # How the record was obtained: applied, referral, candidate_portal, licensed_import, agency_network, event
+    source: Mapped[str] = mapped_column(String(40))
+    source_detail: Mapped[str | None] = mapped_column(String(300))
+    license_id: Mapped[str | None] = mapped_column(ForeignKey("data_licenses.id"))
+    do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False)
+    work_authorization_stated: Mapped[str | None] = mapped_column(String(120))
+    clearance_stated: Mapped[str | None] = mapped_column(String(40))  # what the candidate told us
+    clearance_verified: Mapped[str | None] = mapped_column(String(40))  # set only by a person after authorized verification
+    clearance_verified_by: Mapped[str | None] = mapped_column(String(320))
+    clearance_verified_on: Mapped[date | None] = mapped_column(Date)
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}".strip()
+
+
+class Consent(Base):
+    """A candidate's permission for one purpose. Revocation is a new state, not a deletion."""
+
+    __tablename__ = "consents"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"), index=True)
+    # processing, outreach, ai_assisted_review, verification, background_check, submission:<requisition_id>,
+    # proposal_naming:<bid>, talent_pool
+    purpose: Mapped[str] = mapped_column(String(120), index=True)
+    granted: Mapped[bool] = mapped_column(Boolean, default=True)
+    text_version: Mapped[str] = mapped_column(String(40))
+    captured_via: Mapped[str] = mapped_column(String(40))  # portal, email_reply, recruiter_call, import
+    captured_by: Mapped[str | None] = mapped_column(String(320))
+    captured_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DemographicResponse(Base):
+    """Voluntary self-identification for bias monitoring. Separate table; never shown to reviewers or models."""
+
+    __tablename__ = "demographic_responses"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"), unique=True)
+    sex: Mapped[str | None] = mapped_column(String(40))  # categories per EEO-1 / NYC LL144 audit rules, or "decline"
+    race_ethnicity: Mapped[str | None] = mapped_column(String(80))
+    collected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    __table_args__ = (UniqueConstraint("tenant_id", "sha256", "candidate_id", name="uq_document_hash"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str | None] = mapped_column(ForeignKey("candidates.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))  # resume, cover_letter, work_sample, certificate, assessment
+    filename: Mapped[str] = mapped_column(String(300))
+    mime_type: Mapped[str] = mapped_column(String(120))
+    sha256: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(500))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    scan_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, clean, rejected
+    text_key: Mapped[str | None] = mapped_column(String(500))  # extracted text, stored alongside
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Application(Base):
+    """A candidate in one requisition's pipeline. Stage changes are made by people (or by recorded consent)."""
+
+    __tablename__ = "applications"
+    __table_args__ = (UniqueConstraint("requisition_id", "candidate_id", name="uq_application"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    requisition_id: Mapped[str] = mapped_column(ForeignKey("requisitions.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"), index=True)
+    stage: Mapped[str] = mapped_column(String(30), default="sourced", index=True)
+    stage_changed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    stage_changed_by: Mapped[str | None] = mapped_column(String(320))
+    # "ai_assisted": evidence extraction may run; "human_only": the alternative process (no AI on this candidate)
+    review_mode: Mapped[str] = mapped_column(String(20), default="ai_assisted")
+    notice_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    ai_review_allowed_from: Mapped[date | None] = mapped_column(Date)  # NYC: 10 business days after notice
+    ai_involved: Mapped[bool] = mapped_column(Boolean, default=False)  # any AI output was shown to a reviewer
+    rejection_reason: Mapped[str | None] = mapped_column(String(60))
+    rejection_note: Mapped[str | None] = mapped_column(Text)
+    adverse_explanation_due: Mapped[date | None] = mapped_column(Date)
+    adverse_explanation_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    accommodation_request: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class StageEvent(Base):
+    """Every pipeline move, for time-to-fill analytics and bias monitoring (selection rates per stage)."""
+
+    __tablename__ = "stage_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    from_stage: Mapped[str | None] = mapped_column(String(30))
+    to_stage: Mapped[str] = mapped_column(String(30))
+    actor: Mapped[str] = mapped_column(String(320))
+    ai_involved: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class EvidenceReport(Base):
+    """Qualification agent output: for each approved criterion, quotes from the candidate's own documents.
+    Deliberately no overall score, rank or recommendation."""
+
+    __tablename__ = "evidence_reports"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    criteria_version: Mapped[int] = mapped_column(Integer)
+    # [{"criterion_id", "status": "evidence_found|not_found_in_documents|unclear", "quotes": [..], "document_id"}]
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    interview_topics: Mapped[list] = mapped_column(JSON, default=list)  # follow-ups to verify claims in conversation
+    model: Mapped[str] = mapped_column(String(80))
+    dropped_unverifiable_quotes: Mapped[int] = mapped_column(Integer, default=0)
+    reviewed_by: Mapped[str | None] = mapped_column(String(320))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    reviewer_notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- assessment
+class Assessment(Base):
+    """A standardized, job-related exercise with a rubric. The same version goes to every candidate."""
+
+    __tablename__ = "assessments"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    skill: Mapped[str] = mapped_column(String(60))
+    title: Mapped[str] = mapped_column(String(200))
+    instructions: Mapped[str] = mapped_column(Text)
+    rubric: Mapped[list] = mapped_column(JSON, default=list)  # [{"id", "criterion", "max_points"}]
+    time_limit_minutes: Mapped[int] = mapped_column(Integer, default=90)
+    provider: Mapped[str] = mapped_column(String(30), default="internal")  # internal, hackerrank, codesignal
+    provider_ref: Mapped[str | None] = mapped_column(String(120))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AssessmentAssignment(Base):
+    __tablename__ = "assessment_assignments"
+    __table_args__ = (UniqueConstraint("application_id", "assessment_id", name="uq_assignment"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    assessment_id: Mapped[str] = mapped_column(ForeignKey("assessments.id"))
+    assessment_version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="assigned")  # assigned, submitted, scored, expired
+    due_at: Mapped[datetime] = mapped_column(DateTime)
+    accommodation: Mapped[str | None] = mapped_column(Text)  # granted adjustment (extra time, format)
+    submission_text: Mapped[str | None] = mapped_column(Text)
+    submission_document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id"))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    ai_summary: Mapped[list] = mapped_column(JSON, default=list)  # per rubric item: quotes from the submission
+    scores: Mapped[dict] = mapped_column(JSON, default=dict)  # rubric id -> points, entered by a person
+    scored_by: Mapped[str | None] = mapped_column(String(320))
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- verification
+class Verification(Base):
+    """Candidate-authorized check of one claim. Results are objective comparisons; a person reviews any
+    discrepancy. Nothing is ever inferred from facial expressions, voice or behaviour."""
+
+    __tablename__ = "verifications"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"), index=True)
+    application_id: Mapped[str | None] = mapped_column(ForeignKey("applications.id"))
+    kind: Mapped[str] = mapped_column(String(30))  # certification, employment, education, identity, clearance
+    claim: Mapped[dict] = mapped_column(JSON)  # what the candidate stated
+    provider: Mapped[str] = mapped_column(String(40))
+    provider_ref: Mapped[str | None] = mapped_column(String(120))
+    is_consumer_report: Mapped[bool] = mapped_column(Boolean, default=False)  # FCRA process applies
+    status: Mapped[str] = mapped_column(String(30), default="requested")  # requested, consistent, discrepancy, unable_to_verify
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    discrepancies: Mapped[list] = mapped_column(JSON, default=list)
+    outcome: Mapped[str | None] = mapped_column(String(40))  # cleared, candidate_explained, follow_up, adverse_action
+    reviewed_by: Mapped[str | None] = mapped_column(String(320))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    price_usd: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal(0))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AdverseActionNotice(Base):
+    """FCRA steps when a consumer report contributes to an adverse decision: pre-adverse notice with a copy of
+    the report and the summary of rights, a waiting period, then the final notice."""
+
+    __tablename__ = "adverse_action_notices"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"))
+    verification_id: Mapped[str] = mapped_column(ForeignKey("verifications.id"))
+    stage: Mapped[str] = mapped_column(String(20))  # pre_adverse, final, withdrawn
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    earliest_final_on: Mapped[date | None] = mapped_column(Date)
+    sent_by: Mapped[str] = mapped_column(String(320))
+
+
+# ---------------------------------------------------------------------------------------------- communication
+class Message(Base):
+    __tablename__ = "messages"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str | None] = mapped_column(ForeignKey("candidates.id"), index=True)
+    employer_contact_id: Mapped[str | None] = mapped_column(ForeignKey("employer_contacts.id"))
+    lead_id: Mapped[str | None] = mapped_column(ForeignKey("leads.id"))
+    direction: Mapped[str] = mapped_column(String(10))  # out, in
+    purpose: Mapped[str] = mapped_column(String(40))  # first_outreach, follow_up, scheduling, assessment, notice, ...
+    to_address: Mapped[str] = mapped_column(String(320))
+    subject: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, pending_approval, sent, received, failed
+    provider_message_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    thread_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    intent: Mapped[str | None] = mapped_column(String(40))  # inbound: interested, not_interested, unsubscribe, question, ...
+    drafted_by: Mapped[str] = mapped_column(String(320))
+    approved_by: Mapped[str | None] = mapped_column(String(320))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Suppression(Base):
+    """Addresses that must never be contacted again (unsubscribe, request, bounce)."""
+
+    __tablename__ = "suppressions"
+    __table_args__ = (UniqueConstraint("tenant_id", "email", name="uq_suppression"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    email: Mapped[str] = mapped_column(String(320))
+    reason: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Interview(Base):
+    __tablename__ = "interviews"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # recruiter_screen, technical, employer
+    interviewers: Mapped[list] = mapped_column(JSON, default=list)
+    proposed_slots: Mapped[list] = mapped_column(JSON, default=list)  # ISO start times offered to the candidate
+    start_at: Mapped[datetime | None] = mapped_column(DateTime)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=45)
+    calendar_event_id: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="proposed")  # proposed, scheduled, completed, cancelled
+    notes: Mapped[list] = mapped_column(JSON, default=list)  # [{"by", "question_id", "note", "at"}] written by people
+    summary: Mapped[str | None] = mapped_column(Text)  # AI summary of the interviewers' own notes
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Submission(Base):
+    """Presenting a candidate to an employer. Needs the candidate's approval for this role and a recruiter's."""
+
+    __tablename__ = "submissions"
+    __table_args__ = (UniqueConstraint("application_id", name="uq_submission_application"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"))
+    employer_id: Mapped[str] = mapped_column(ForeignKey("employers.id"), index=True)
+    summary: Mapped[str] = mapped_column(Text, default="")  # recruiter-reviewed write-up
+    candidate_approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    recruiter_approved_by: Mapped[str | None] = mapped_column(String(320))
+    status: Mapped[str] = mapped_column(String(30), default="awaiting_candidate")
+    # awaiting_candidate, awaiting_recruiter, sending, sent, employer_interview, offer, declined, withdrawn
+    channel: Mapped[str | None] = mapped_column(String(20))
+    external_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    employer_feedback: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- money
+class Placement(Base):
+    __tablename__ = "placements"
+    __table_args__ = (UniqueConstraint("application_id", name="uq_placement_application"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"))
+    employer_id: Mapped[str] = mapped_column(ForeignKey("employers.id"), index=True)
+    base_salary: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    fee_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    fee_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    start_date: Mapped[date] = mapped_column(Date)
+    guarantee_until: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="accepted")  # accepted, started, fell_off, refunded, replaced
+    recruiter: Mapped[str | None] = mapped_column(String(320))
+    commission_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal(0))
+    invoice_id: Mapped[str | None] = mapped_column(String(80))
+    invoice_status: Mapped[str | None] = mapped_column(String(30))  # draft, open, paid, void
+    invoice_due_on: Mapped[date | None] = mapped_column(Date)
+    recorded_by: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class BillingEvent(Base):
+    """Processed Stripe webhook events (dedupe) and the effect they had."""
+
+    __tablename__ = "billing_events"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)  # provider event id
+    tenant_id: Mapped[str | None] = mapped_column(ForeignKey("tenants.id"))
+    type: Mapped[str] = mapped_column(String(80))
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- government
+class Lcat(Base):
+    """Government contract labor category: the contract's own qualification requirements."""
+
+    __tablename__ = "lcats"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    contract: Mapped[str] = mapped_column(String(200))
+    code: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200))
+    min_years: Mapped[int] = mapped_column(Integer, default=0)
+    min_education: Mapped[str | None] = mapped_column(String(40))  # none, associate, bachelor, master, doctorate
+    education_substitution_years: Mapped[int] = mapped_column(Integer, default=0)  # years accepted in lieu of degree
+    required_certs: Mapped[list] = mapped_column(JSON, default=list)  # any-of groups: [["Security+", "CISSP"], ...]
+    clearance_required: Mapped[str | None] = mapped_column(String(40))
+    description: Mapped[str] = mapped_column(Text, default="")
+
+
+class StaffingPlanEntry(Base):
+    """Proposal staffing: a named candidate against an LCAT for a bid. Needs the candidate's consent to be named."""
+
+    __tablename__ = "staffing_plan_entries"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    bid: Mapped[str] = mapped_column(String(200), index=True)
+    lcat_id: Mapped[str] = mapped_column(ForeignKey("lcats.id"))
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"))
+    qualification: Mapped[dict] = mapped_column(JSON, default=dict)  # deterministic checklist result
+    letter_of_commitment: Mapped[str] = mapped_column(String(20), default="not_requested")  # requested, signed, declined
+    created_by: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CandidateFact(Base):
+    """Structured facts a recruiter confirmed from documents or verification (used by LCAT mapping).
+    Separate from AI output on purpose: only a person writes these."""
+
+    __tablename__ = "candidate_facts"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))  # years_experience, education, certification
+    value: Mapped[str] = mapped_column(String(200))
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(60))  # resume, verification:<id>, interview
+    confirmed_by: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- compliance
+class NoticeRecord(Base):
+    """Every legally significant notice sent to a candidate (AI use, adverse outcome, FCRA, privacy)."""
+
+    __tablename__ = "notice_records"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str | None] = mapped_column(ForeignKey("candidates.id"), index=True)
+    application_id: Mapped[str | None] = mapped_column(ForeignKey("applications.id"))
+    kind: Mapped[str] = mapped_column(String(40))  # ai_use, adverse_outcome_explanation, fcra_pre_adverse, ...
+    jurisdictions: Mapped[list] = mapped_column(JSON, default=list)
+    content_version: Mapped[str] = mapped_column(String(40))
+    message_id: Mapped[str | None] = mapped_column(ForeignKey("messages.id"))
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class DataRequest(Base):
+    """Candidate privacy requests: export, correction, deletion, human review / reconsideration."""
+
+    __tablename__ = "data_requests"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str | None] = mapped_column(ForeignKey("candidates.id"))
+    kind: Mapped[str] = mapped_column(String(30))  # export, correction, deletion, human_review, more_information
+    detail: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open, completed, declined
+    due_on: Mapped[date] = mapped_column(Date)
+    resolved_by: Mapped[str | None] = mapped_column(String(320))
+    resolution: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)

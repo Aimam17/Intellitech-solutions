@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars (git-ignored). Pass the OIDC client secret with TF_VAR_oidc_client_secret.
+region          = "us-east-1"
+environment     = "production"
+domain_name     = "app.example-agency.com"
+certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+
+# Google Workspace example; Entra ID and Okta publish the same four endpoints in their discovery documents.
+oidc_issuer                 = "https://accounts.google.com"
+oidc_authorization_endpoint = "https://accounts.google.com/o/oauth2/v2/auth"
+oidc_token_endpoint         = "https://oauth2.googleapis.com/token"
+oidc_user_info_endpoint     = "https://openidconnect.googleapis.com/v1/userinfo"
+oidc_client_id              = "000000000000-example.apps.googleusercontent.com"
+
+platform_admins = "founder@example-agency.com"
+alert_email     = "ops@example-agency.com"
+nat_gateways    = 2
+db_multi_az     = true

@@ -1,0 +1,94 @@
+"""``recruitops-scheduler``: recurring work for every agency.
+
+Mail polling every ``poll_mail_minutes``; business discovery at 07:00; the daily report and bias monitoring at
+``daily_report_at``; the retention sweep at 02:00 (all in the firm's time zone). Daily jobs carry the date in their
+idempotency key and only run within two hours of their time, so restarts or a second scheduler never duplicate them.
+"""
+
+from __future__ import annotations
+
+import logging
+import signal
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+
+from recruitops import queue as q
+from recruitops.config import Settings, get_settings
+from recruitops.db import init_db, session_scope
+from recruitops.models import Tenant
+
+log = logging.getLogger("recruitops.scheduler")
+_stop = False
+
+
+def _hhmm(value: str) -> tuple[int, int]:
+    h, m = value.split(":")
+    return int(h), int(m)
+
+
+def due_jobs(now_local: datetime, last_poll: datetime | None, settings: Settings) -> list[tuple[str, str, str]]:
+    out: list[tuple[str, str, str]] = []
+    if last_poll is None or now_local - last_poll >= timedelta(minutes=settings.poll_mail_minutes):
+        slot = now_local.replace(second=0, microsecond=0)
+        slot -= timedelta(minutes=slot.minute % max(1, settings.poll_mail_minutes))
+        out.append(("communication.ingest", "communication", f"poll-mail:{slot.isoformat()}"))
+    day = now_local.date().isoformat()
+    daily = [("07:00", "discovery.scan", "discovery", "discovery-scan", True),
+             (settings.daily_report_at, "monitoring.daily", "monitoring", "daily-report", True),
+             ("02:00", "compliance.retention_sweep", "compliance", "retention-sweep", False)]
+    for at, job_type, agent, kind, weekdays_only in daily:
+        if weekdays_only and now_local.weekday() >= 5:
+            continue
+        h, m = _hhmm(at)
+        scheduled = now_local.replace(hour=h, minute=m, second=0, microsecond=0)
+        if scheduled <= now_local < scheduled + timedelta(hours=2):
+            out.append((job_type, agent, f"{kind}:{day}"))
+    return out
+
+
+def tick(settings: Settings, last_poll: datetime | None) -> datetime | None:
+    now_local = datetime.now(ZoneInfo(settings.firm_timezone))
+    jobs = due_jobs(now_local, last_poll, settings)
+    with session_scope() as s:
+        for tenant_id in list(s.scalars(select(Tenant.id).where(Tenant.subscription_status.in_(["active", "trialing"])))):
+            for job_type, agent, key in jobs:
+                q.enqueue(s, tenant_id=tenant_id, type=job_type, bot=agent, idempotency_key=key)
+    return now_local if any(j[0] == "communication.ingest" for j in jobs) else last_poll
+
+
+def main() -> None:
+    from recruitops import checks
+    from recruitops.logs import setup_logging
+
+    setup_logging()
+    settings = get_settings()
+    checks.enforce(settings)
+    if settings.is_production:
+        checks.require_migrated()
+    else:
+        init_db()
+
+    def stop(*_):
+        global _stop
+        _stop = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    log.info("scheduler started")
+    last_poll = None
+    while not _stop:
+        try:
+            last_poll = tick(settings, last_poll)
+        except Exception:
+            log.exception("scheduler tick failed")
+        for _ in range(300):
+            if _stop:
+                break
+            time.sleep(0.1)
+
+
+if __name__ == "__main__":
+    main()

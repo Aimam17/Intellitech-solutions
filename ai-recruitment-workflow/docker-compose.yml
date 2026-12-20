@@ -1,0 +1,78 @@
+# Local development stack: PostgreSQL, ClamAV, migrations, API, worker and scheduler, with fake mail, calendar,
+# model and billing providers. Production runs on ECS Fargate (infra/terraform), not on this file.
+name: recruitops
+
+x-app: &app
+  image: ${RECRUITOPS_IMAGE:-recruitops:local}
+  build: .
+  env_file: .env
+  environment:
+    RECRUITOPS_DATABASE_URL: postgresql+psycopg://recruitops:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/recruitops
+    RECRUITOPS_DOCUMENT_STORE_PATH: /data/documents
+    RECRUITOPS_FAKE_STATE_DIR: /data/fake
+  volumes:
+    - appdata:/data
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16.6-bookworm
+    environment:
+      POSTGRES_USER: recruitops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: recruitops
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recruitops"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  clamav:
+    image: clamav/clamav:1.4
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["recruitops-migrate", "upgrade"]
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      clamav: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: ["recruitops-worker"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; p=os.environ['RECRUITOPS_HEARTBEAT_FILE']; sys.exit(0 if time.time()-os.path.getmtime(p) < 120 else 1)"]
+      interval: 30s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  scheduler:
+    <<: *app
+    command: ["recruitops-scheduler"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+volumes:
+  pgdata:
+  appdata:

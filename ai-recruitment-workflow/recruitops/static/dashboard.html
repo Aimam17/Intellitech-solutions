@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RecruitOps</title>
+<style>
+:root{--ink:#18212b;--muted:#5d6b78;--line:#dfe4e9;--bg:#f6f7f9;--card:#fff;--accent:#1f5f8b;--warn:#9a5b00;--bad:#a32121;--ok:#1d6b3a}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;gap:16px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{font-size:16px}header select,header input{font:inherit;padding:4px 6px}
+nav{display:flex;gap:2px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{border:0;background:none;padding:10px 12px;font:inherit;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+nav button.on{color:var(--ink);border-color:var(--accent)}
+main{padding:20px;max-width:1200px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;background:var(--card)}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+button.b{font:inherit;padding:5px 10px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:4px;cursor:pointer}
+button.s{background:#fff;color:var(--accent)}button.d{border-color:var(--bad);background:#fff;color:var(--bad)}
+.muted{color:var(--muted)}.tag{display:inline-block;padding:1px 7px;border-radius:10px;background:#eef2f5;font-size:12px}
+.found{color:var(--ok)}.not_found{color:var(--bad)}.unclear{color:var(--warn)}
+pre{white-space:pre-wrap;background:#f3f5f7;padding:8px;border-radius:4px;margin:6px 0}
+blockquote{margin:4px 0 4px 10px;padding-left:8px;border-left:3px solid var(--line);color:#33414e}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}input,select,textarea{font:inherit;padding:5px;border:1px solid var(--line);border-radius:4px}
+#err{color:var(--bad);padding:0 20px}
+</style>
+</head>
+<body>
+<header><b>RecruitOps</b><select id="tenant"></select><span class="muted" id="who"></span>
+<span id="devbox" hidden>Dev sign-in as <input id="devemail" size="26"></span></header>
+<nav id="tabs"></nav>
+<div id="err"></div>
+<main id="main"></main>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+function h(tag, attrs, ...kids){const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!==null&&v!==undefined&&v!==false)e.setAttribute(k,v===true?"":v)}
+ for(const k of kids.flat()){if(k===null||k===undefined||k===false)continue;e.append(k instanceof Node?k:document.createTextNode(String(k)))}return e}
+let T=null; const dev=()=>{try{return localStorage.getItem("devEmail")||""}catch(_){return ""}};
+async function api(path,opts={}){const headers=Object.assign({},opts.headers||{});if(dev())headers["X-User-Email"]=dev();
+ if(opts.json){headers["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+ const r=await fetch(path,{method:opts.method||"GET",headers,body:opts.body});$("#err").textContent="";
+ if(!r.ok){let d;try{d=(await r.json()).detail}catch(_){d=r.statusText}$("#err").textContent=typeof d==="string"?d:JSON.stringify(d);throw new Error(d)}
+ const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.text()}
+const t=p=>`/tenants/${T}${p}`;
+const fmt=d=>d?new Date(d).toLocaleString():"";
+
+const TABS={"Review queue":queue,"Tasks":tasks,"Requisitions":reqs,"Candidates":cands,"Employers":emps,"Compliance":compl,"Jobs":jobs};
+let current="Review queue";
+function tabs(){const n=$("#tabs");n.replaceChildren(...Object.keys(TABS).map(k=>h("button",{class:k===current?"on":"",onclick:()=>{current=k;tabs();render()}},k)))}
+async function render(){const m=$("#main");m.replaceChildren(h("p",{class:"muted"},"Loading…"));try{m.replaceChildren(...[await TABS[current]()].flat())}catch(e){m.replaceChildren(h("p",{class:"muted"},"Could not load."))}}
+
+async function queue(){
+ const rows=await api(t("/approvals"));
+ if(!rows.length)return h("p",{class:"muted"},"Nothing waiting for a decision.");
+ return rows.map(a=>h("div",{class:"card"},
+  h("div",{class:"row"},h("span",{class:"tag"},a.action),h("b",{},a.summary),h("span",{class:"muted"},`needs ${a.required_role} · asked by ${a.requested_by} · ${fmt(a.created_at)}`)),
+  a.message?h("div",{},h("div",{class:"muted"},`To: ${a.message.to} — ${a.message.subject}`),h("pre",{},a.message.body)):null,
+  h("div",{class:"row"},h("button",{class:"b",onclick:()=>decide(a.id,true)},"Approve"),h("button",{class:"b d",onclick:()=>decide(a.id,false)},"Reject"))))}
+async function decide(id,approve){const note=approve?null:prompt("Reason (optional)");await api(t(`/approvals/${id}/decision`),{method:"POST",json:{approve,note}});render()}
+
+async function tasks(){
+ const rows=await api(t("/tasks"));
+ return h("table",{},h("tr",{},["Due","Task","Kind","Assignee",""].map(x=>h("th",{},x))),
+  rows.map(r=>h("tr",{},h("td",{},r.due_date||""),h("td",{},r.title),h("td",{},h("span",{class:"tag"},r.kind)),h("td",{},r.assignee||"—"),
+   h("td",{},r.application_id?h("button",{class:"b s",onclick:()=>openApp(r.application_id)},"Open"):null," ",h("button",{class:"b s",onclick:async()=>{await api(t(`/tasks/${r.id}/close`),{method:"POST"});render()}},"Done")))))}
+
+async function reqs(){
+ const rows=await api(t("/requisitions"));
+ return [h("table",{},h("tr",{},["Role","Status","Criteria","Jurisdictions",""].map(x=>h("th",{},x))),
+  rows.map(r=>h("tr",{},h("td",{},r.title),h("td",{},h("span",{class:"tag"},r.status)),
+   h("td",{},r.criteria_approved_by?`v${r.criteria_version} approved by ${r.criteria_approved_by}`:h("span",{class:"unclear"},"needs approval")),
+   h("td",{},(r.jurisdictions||[]).join(", ")||"—"),h("td",{},h("button",{class:"b s",onclick:()=>openReq(r.id)},"Open")))))]}
+async function openReq(id){
+ const r=await api(t(`/requisitions/${id}`));const apps=await api(t(`/requisitions/${id}/applications`));
+ const m=$("#main");
+ m.replaceChildren(h("div",{class:"card"},h("h3",{},r.title),h("p",{class:"muted"},`${r.location||""} · ${r.work_mode} · status ${r.status}`),
+  h("h4",{},"Job-related criteria"),h("ul",{},(r.criteria||[]).map(c=>h("li",{},h("b",{},c.kind)," ",c.text," ",h("span",{class:"muted"},`(${c.category})`)))),
+  !r.criteria_approved_by&&r.criteria.length?h("button",{class:"b",onclick:async()=>{await api(t(`/requisitions/${id}/approve-criteria`),{method:"POST",json:{assessment_ids:[]}});openReq(id)}},"Approve criteria and open"):null,
+  r.status==="open"?h("button",{class:"b s",onclick:async()=>{await api(t(`/requisitions/${id}/source`),{method:"POST"});alert("Searching the agency's own talent pool.")}},"Search talent pool"):null),
+  h("p",{class:"muted"},"Candidates are listed in the order they entered the pipeline. Nothing here is a score or a ranking."),
+  h("table",{},h("tr",{},["Candidate","Stage","Review",""].map(x=>h("th",{},x))),
+  apps.map(a=>h("tr",{},h("td",{},a.name,h("div",{class:"muted"},a.headline||"")),h("td",{},h("span",{class:"tag"},a.stage)),h("td",{},a.review_mode==="human_only"?"human only":"AI-assisted evidence"),
+   h("td",{},h("button",{class:"b s",onclick:()=>openApp(a.id)},"Open"))))))}
+const NEXT={sourced:["contacted","withdrawn"],contacted:["interested","withdrawn"],interested:["screening","rejected","withdrawn"],screening:["assessment","interview","rejected","withdrawn"],
+ assessment:["interview","rejected","withdrawn"],interview:["rejected","withdrawn"],submitted:["employer_interview","rejected","withdrawn"],employer_interview:["offer","rejected","withdrawn"],offer:["rejected","withdrawn"]};
+const REASONS=["missing_required_qualification","assessment_below_standard","interview_feedback","employer_declined","position_filled","candidate_unresponsive","other_documented"];
+async function openApp(id){
+ const a=await api(t(`/applications/${id}`));const m=$("#main");const ev=a.evidence;
+ const move=async(stage)=>{let reason=null,note=null;if(stage==="rejected"){reason=prompt("Reason code:\n"+REASONS.join("\n"));if(!reason)return;note=prompt("Note for the file (job-related, factual)")}
+  await api(t(`/applications/${id}/move`),{method:"POST",json:{stage,reason,note}});openApp(id)};
+ m.replaceChildren(h("div",{class:"card"},h("div",{class:"row"},h("b",{},"Stage: "),h("span",{class:"tag"},a.stage),
+   ...(NEXT[a.stage]||[]).map(s=>h("button",{class:s==="rejected"?"b d":"b s",onclick:()=>move(s)},"→ "+s)),
+   a.stage==="sourced"?h("button",{class:"b",onclick:async()=>{await api(t(`/applications/${id}/outreach`),{method:"POST"});alert("Draft queued for review.")}},"Draft outreach"):null,
+   a.stage==="interview"?h("button",{class:"b",onclick:async()=>{const s=prompt("Submission summary for the employer (20+ chars)");if(s){await api(t(`/applications/${id}/submission`),{method:"POST",json:{summary:s}});openApp(id)}}},"Prepare submission"):null),
+  a.ai_involved?h("p",{class:"muted"},"AI assistance was used for evidence extraction on this application."):null),
+  h("div",{class:"card"},h("h4",{},"Evidence against the approved criteria"),
+   !ev?h("p",{class:"muted"},a.review_mode==="human_only"?"The candidate chose human-only review: read the résumé directly.":"No evidence report yet."):
+   [h("p",{class:"muted"},`Model ${ev.model}. ${ev.dropped_unverifiable_quotes} quote(s) dropped because they were not found in the document. Read the source before relying on this.`),
+    ev.items.map(i=>h("div",{},h("b",{class:i.status},i.status.replace("_"," ")),` — ${i.criterion_id}`,i.quotes.map(q=>h("blockquote",{},q)),i.note?h("div",{class:"muted"},i.note):null)),
+    ev.reviewed_by?h("p",{class:"muted"},`Reviewed by ${ev.reviewed_by}`):h("button",{class:"b s",onclick:async()=>{const n=prompt("Your review notes");if(n){await api(t(`/applications/${id}/evidence/review?notes=${encodeURIComponent(n)}`),{method:"POST"});openApp(id)}}},"Mark reviewed")]),
+  h("div",{class:"card"},h("h4",{},"History"),h("table",{},a.history.map(e=>h("tr",{},h("td",{},fmt(e.created_at)),h("td",{},`${e.from_stage||"—"} → ${e.to_stage}`),h("td",{},e.actor),h("td",{},e.reason||"",e.note?" · "+e.note:""))))))}
+
+async function cands(){
+ const box=h("input",{placeholder:"skills, name or email",size:30});const out=h("div");
+ const go=async()=>{const rows=await api(t(`/candidates?q=${encodeURIComponent(box.value)}`));out.replaceChildren(h("table",{},h("tr",{},["Name","Headline","Location","Source",""].map(x=>h("th",{},x))),
+  rows.map(c=>h("tr",{},h("td",{},c.name),h("td",{},c.headline||""),h("td",{},[c.city,c.region].filter(Boolean).join(", ")),h("td",{},c.source),
+   h("td",{},h("button",{class:"b s",onclick:async()=>{await api(t(`/candidates/${c.id}/portal-link`),{method:"POST"});alert("Portal link emailed.")}},"Send portal link"))))))};
+ box.addEventListener("keydown",e=>{if(e.key==="Enter")go()});go();
+ return [h("div",{class:"row"},box,h("button",{class:"b",onclick:go},"Search")),out]}
+
+async function emps(){const rows=await api(t("/employers"));
+ return h("table",{},h("tr",{},["Employer","Status","Fee","Guarantee","ATS"].map(x=>h("th",{},x))),rows.map(e=>h("tr",{},h("td",{},e.name),h("td",{},e.status),h("td",{},e.fee_percent+"%"),h("td",{},e.guarantee_days+" days"),h("td",{},e.ats))))}
+
+async function compl(){
+ const pol=await api(t("/compliance/policy"));const reqs=await api(t("/compliance/data-requests"));
+ const bias=h("div");
+ return [h("div",{class:"card"},h("h4",{},"Open candidate requests"),reqs.length?h("table",{},reqs.map(r=>h("tr",{},h("td",{},r.kind),h("td",{},r.detail||""),h("td",{},"due "+r.due_on)))):h("p",{class:"muted"},"None.")),
+  h("div",{class:"card"},h("h4",{},"Selection-rate impact ratios (compliance officers only)"),h("button",{class:"b s",onclick:async()=>{const r=await api(t("/compliance/bias-report"));bias.replaceChildren(h("pre",{},JSON.stringify(r,null,2)))}},"Run report"),bias),
+  h("div",{class:"card"},h("h4",{},"What agents may do"),h("table",{},h("tr",{},["Action","Mode","Approver"].map(x=>h("th",{},x))),Object.entries(pol).map(([k,v])=>h("tr",{},h("td",{},k),h("td",{},h("span",{class:"tag"},v.mode)),h("td",{},v.required_role||"")))))]}
+
+async function jobs(){const rows=await api(t("/jobs"));
+ return h("table",{},h("tr",{},["Created","Type","Agent","Status","Attempts","Error",""].map(x=>h("th",{},x))),rows.map(j=>h("tr",{},h("td",{},fmt(j.created_at)),h("td",{},j.type),h("td",{},j.bot),h("td",{},h("span",{class:"tag"},j.status)),h("td",{},j.attempts),h("td",{class:"muted"},j.last_error||""),
+  h("td",{},j.status==="dead"?h("button",{class:"b s",onclick:async()=>{await api(t(`/jobs/${j.id}/replay`),{method:"POST"});render()}},"Replay"):null))))}
+
+async function boot(){
+ let me;try{me=await api("/me")}catch(e){}
+ $("#devemail").value=dev();$("#devemail").addEventListener("change",e=>{try{localStorage.setItem("devEmail",e.target.value.trim())}catch(_){}location.reload()});
+ if(!me){$("#main").replaceChildren(h("p",{},"Sign in to continue."));return}
+ // Development sign-in only: in production the load balancer signs staff in and this box never shows.
+ $("#devbox").hidden=me.auth!=="dev";
+ $("#who").textContent=me.email;
+ const sel=$("#tenant");sel.replaceChildren(...me.memberships.map(m=>h("option",{value:m.tenant_id},`${m.tenant_id.slice(0,8)} (${m.role})`)));
+ if(!me.memberships.length){$("#main").replaceChildren(h("p",{},"You are not a member of any agency yet."));return}
+ T=sel.value;sel.addEventListener("change",()=>{T=sel.value;render()});
+ for(const m of me.memberships){api(`/tenants/${m.tenant_id}/settings`).then(s=>{const o=[...sel.options].find(o=>o.value===m.tenant_id);if(o)o.textContent=`${s.name} (${m.role})`}).catch(()=>{})}
+ tabs();render()}
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,208 @@
+name: ai-recruitment-workflow
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ai-recruitment-workflow/**"
+      - ".github/workflows/ai-recruitment-workflow*.yml"
+  pull_request:
+    paths:
+      - "ai-recruitment-workflow/**"
+      - ".github/workflows/ai-recruitment-workflow*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recruitment-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ai-recruitment-workflow
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check recruitops tests
+      - run: pytest -q
+      - name: End-to-end demo (fake providers)
+        run: RECRUITOPS_DATABASE_URL=sqlite:////tmp/demo.db RECRUITOPS_FAKE_STATE_DIR=/tmp/fake python -m recruitops.demo
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-bookworm
+        env:
+          POSTGRES_USER: ro
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: ro
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    env:
+      RECRUITOPS_DATABASE_URL: postgresql+psycopg://ro:ci-only@localhost:5432/ro
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,postgres]"
+      - name: Migrations upgrade, match the models, downgrade and re-upgrade
+        run: |
+          recruitops-migrate upgrade
+          recruitops-migrate check
+          recruitops-migrate downgrade base
+          recruitops-migrate upgrade
+          recruitops-migrate current
+      - name: Test suite on PostgreSQL (SKIP LOCKED, leases, enums)
+        env:
+          RECRUITOPS_TEST_DATABASE_URL: postgresql+psycopg://ro:ci-only@localhost:5432/ro
+        run: pytest -q
+
+  shell-and-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck deploy scripts
+        run: shellcheck -S warning deploy/*.sh
+      - name: Compose file is valid
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ai-recruitment-workflow
+          load: true
+          tags: recruitops:local
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=recruitment
+          cache-to: type=gha,mode=max,scope=recruitment
+      - name: Vulnerability scan (fail on fixable critical/high)
+        run: |
+          v=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --format json -o trivy.json recruitops:local
+          jq -r '.Results[] | .Target as $t | (.Vulnerabilities // [])[] | "\(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) [\($t) \(.PkgPath // "")]"' trivy.json | tee findings.txt
+          test ! -s findings.txt
+      - name: Container runs read-only as non-root (development mode)
+        run: |
+          docker run -d --name dev --read-only --tmpfs /tmp --cap-drop ALL -p 8000:8000 \
+            -e RECRUITOPS_DATABASE_URL=sqlite:////tmp/ci.db -e RECRUITOPS_DOCUMENT_STORE_PATH=/tmp/docs \
+            -e RECRUITOPS_FAKE_STATE_DIR=/tmp/fake recruitops:local
+          for _ in $(seq 1 30); do curl -fsS localhost:8000/ready && break; sleep 1; done
+          curl -fsS localhost:8000/ready
+          test "$(docker exec dev id -u)" = "10001"
+          curl -fsSI localhost:8000/health | grep -i "x-frame-options: DENY"
+          curl -fsS localhost:8000/portal/candidate | grep "<title>" >/dev/null
+      - name: Production refuses unsafe settings
+        run: |
+          set +e
+          out=$(docker run --rm -e RECRUITOPS_ENVIRONMENT=production recruitops:local recruitops-worker 2>&1)
+          rc=$?
+          set -e
+          echo "$out" | tail -14
+          test "$rc" -ne 0 && echo "$out" | grep "refusing to start in production" >/dev/null
+      - name: Save image for the stack test
+        run: docker save recruitops:local | gzip > /tmp/recruitops.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recruitops-image
+          path: /tmp/recruitops.tar.gz
+          retention-days: 1
+
+  stack:
+    # PostgreSQL, ClamAV with real signatures, migrations, API, worker and scheduler from docker-compose.yml.
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recruitops-image
+          path: /tmp
+      - run: gunzip -c /tmp/recruitops.tar.gz | docker load
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
+          docker compose up -d --no-build
+          for _ in $(seq 1 180); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q api)" 2>/dev/null || true)
+            [ "$state" = "healthy" ] && break
+            sleep 5
+          done
+          docker compose ps
+          [ "$state" = "healthy" ]
+      - name: Apply, scan and evidence through the running stack
+        run: |
+          docker compose exec -T api python - <<'PY'
+          import json, time, urllib.request, urllib.error, uuid
+          base = "http://127.0.0.1:8000"
+          def call(path, method="GET", body=None, ctype="application/json", who="admin@agency.test"):
+              req = urllib.request.Request(base + path, data=body, method=method,
+                                           headers={"X-User-Email": who, "Content-Type": ctype})
+              try:
+                  r = urllib.request.urlopen(req, timeout=60); return r.status, json.loads(r.read() or b"{}")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+          j = lambda o: json.dumps(o).encode()
+          assert call("/ready")[0] == 200
+          code, t = call("/tenants", "POST", j({"name": "CI Agency", "slug": "ci-agency", "owner_email": "admin@agency.test"}))
+          assert code == 201, t
+          T = t["id"]
+          code, e = call(f"/tenants/{T}/employers", "POST", j({"name": "Orbital", "status": "active"}))
+          code, c = call(f"/tenants/{T}/candidates", "POST", j({"first_name": "A", "last_name": "B", "email": "ab@example.com", "source": "referral"}))
+          assert code == 201, c
+          def upload(name, data):
+              b = uuid.uuid4().hex
+              parts = (f"--{b}\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\nresume\r\n"
+                       f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n").encode()
+              return call(f"/tenants/{T}/candidates/{c['id']}/documents", "POST", parts + data + f"\r\n--{b}--\r\n".encode(),
+                          f"multipart/form-data; boundary={b}")
+          eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+          bad, good = upload("eicar.txt", eicar), upload("cv.txt", b"Terraform and Kubernetes engineer\n")
+          print("eicar:", bad, "\nclean:", good)
+          assert bad[0] == 400 and "malware" in str(bad[1]).lower(), bad
+          assert good[0] == 202, good
+          for _ in range(30):
+              code, jobs = call(f"/tenants/{T}/jobs")
+              if jobs and all(x["status"] == "succeeded" for x in jobs if x["type"] == "document.process"):
+                  break
+              time.sleep(2)
+          print([(x["type"], x["status"]) for x in jobs])
+          assert any(x["type"] == "document.process" and x["status"] == "succeeded" for x in jobs)
+          PY
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 120
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-recruitment-workflow/infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -diff
+      - run: terraform init -backend=false
+      - run: terraform validate

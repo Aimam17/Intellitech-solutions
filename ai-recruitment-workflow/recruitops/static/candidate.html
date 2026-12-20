@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Your applications</title>
+<style>
+:root{--ink:#18212b;--muted:#5d6b78;--line:#dfe4e9;--bg:#f6f7f9;--card:#fff;--accent:#1f5f8b;--warn:#9a5b00;--bad:#a32121;--ok:#1d6b3a}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;gap:16px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{font-size:16px}header select,header input{font:inherit;padding:4px 6px}
+nav{display:flex;gap:2px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{border:0;background:none;padding:10px 12px;font:inherit;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+nav button.on{color:var(--ink);border-color:var(--accent)}
+main{padding:20px;max-width:1200px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;background:var(--card)}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+button.b{font:inherit;padding:5px 10px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:4px;cursor:pointer}
+button.s{background:#fff;color:var(--accent)}button.d{border-color:var(--bad);background:#fff;color:var(--bad)}
+.muted{color:var(--muted)}.tag{display:inline-block;padding:1px 7px;border-radius:10px;background:#eef2f5;font-size:12px}
+.found{color:var(--ok)}.not_found{color:var(--bad)}.unclear{color:var(--warn)}
+pre{white-space:pre-wrap;background:#f3f5f7;padding:8px;border-radius:4px;margin:6px 0}
+blockquote{margin:4px 0 4px 10px;padding-left:8px;border-left:3px solid var(--line);color:#33414e}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}input,select,textarea{font:inherit;padding:5px;border:1px solid var(--line);border-radius:4px}
+#err{color:var(--bad);padding:0 20px}
+
+main{max-width:820px;margin:0 auto}label{display:block;margin:6px 0}
+</style>
+</head>
+<body>
+<header><b id="agency">Your applications</b></header>
+<div id="err"></div>
+<main id="main"><p class="muted">Loading…</p></main>
+<footer class="muted" style="padding:20px;text-align:center" id="foot"></footer>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+function h(tag, attrs, ...kids){const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!==null&&v!==undefined&&v!==false)e.setAttribute(k,v===true?"":v)}
+ for(const k of kids.flat()){if(k===null||k===undefined||k===false)continue;e.append(k instanceof Node?k:document.createTextNode(String(k)))}return e}
+// The link token lives in the URL fragment (never sent to servers or logs). Keep it in memory and clear it from the address bar.
+const TOKEN=(new URLSearchParams(location.hash.slice(1))).get("t")||"";history.replaceState(null,"",location.pathname);
+async function api(path,opts={}){const headers={"X-Portal-Token":TOKEN};if(opts.json){headers["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+ const r=await fetch("/portal/api"+path,{method:opts.method||"GET",headers,body:opts.body});$("#err").textContent="";
+ if(!r.ok){let d;try{d=(await r.json()).detail}catch(_){d=r.statusText}$("#err").textContent=typeof d==="string"?d:JSON.stringify(d);throw new Error(d)}
+ return r.json()}
+function brand(a){document.title=a.name;$("#agency").textContent=a.name;if(a.color&&/^#[0-9a-f]{3,6}$/i.test(a.color))document.documentElement.style.setProperty("--accent",a.color);$("#foot").textContent=a.footer||(a.support_email?"Questions: "+a.support_email:"")}
+
+const PURPOSE_LABEL={processing:"Process my application",talent_pool:"Keep me in the talent pool for future roles",ai_assisted_review:"Allow AI-assisted evidence extraction",verification:"Verify my certifications, employment and education",background_check:"Background check (consumer report) authorization"};
+async function load(){
+ let me;try{me=await api("/candidate/me")}catch(e){$("#main").replaceChildren(h("p",{},"This link can't be used. Ask your recruiter for a new one."));return}
+ brand(me.agency);const m=$("#main");
+ m.replaceChildren(
+  h("div",{class:"card"},h("h3",{},`Hello ${me.profile.first_name}`),
+   h("p",{class:"muted"},"This page shows where your applications stand, lets you choose how your information is used, and lets you ask us to export, correct or delete it. People at the agency make every decision; software only helps them find evidence in your documents.")),
+  me.documents_for_you.length?h("div",{class:"card"},h("h4",{},"Documents for you"),h("p",{class:"muted"},"Please read these. Contact the reporting agency named in the report to dispute anything in it."),
+   me.documents_for_you.map(d=>h("div",{},h("button",{class:"b s",onclick:()=>download(`/portal/api/candidate/documents/${d.id}`,d.filename)},d.kind==="consumer_report"?"Background report":"A Summary of Your Rights Under the FCRA")," ",h("span",{class:"muted"},new Date(d.created_at).toLocaleDateString())))):null,
+  ...me.applications.map(appCard),
+  h("div",{class:"card"},h("h4",{},"Upload an updated résumé"),uploadForm()),
+  h("div",{class:"card"},h("h4",{},"Your choices"),Object.entries(PURPOSE_LABEL).map(([k,label])=>consentRow(k,label,me))),
+  h("div",{class:"card"},h("h4",{},"Your data"),h("div",{class:"row"},
+   h("button",{class:"b s",onclick:exportData},"Download my data"),
+   ...["correction","deletion","human_review","more_information"].map(k=>h("button",{class:"b s",onclick:()=>request(k)},{correction:"Ask for a correction",deletion:"Delete my data",human_review:"Ask for human review of a decision",more_information:"Ask how a decision was made"}[k])))),
+  h("div",{class:"card"},h("h4",{},"Voluntary self-identification"),h("p",{class:"muted"},"Optional. Kept separately, never shown to recruiters, employers or software that reviews applications, and used only in aggregate to check our process for unfair impact."),
+   me.self_id_on_file?h("p",{},"Thank you — on file."):selfId()))}
+function appCard(a){
+ return h("div",{class:"card"},h("div",{class:"row"},h("b",{},a.role),h("span",{class:"muted"},a.employer),h("span",{class:"tag"},a.status)),
+  a.review_mode!=="human_only"&&!["Hired","Not moving forward","Withdrawn"].includes(a.status)?h("p",{},h("button",{class:"b s",onclick:async()=>{await api("/candidate/review-mode",{method:"POST",json:{application_id:a.id,human_only:true}});load()}},"Review my application without AI assistance")):h("p",{class:"muted"},a.review_mode==="human_only"?"A person reviews your application without AI assistance.":""),
+  h("p",{},h("button",{class:"b s",onclick:async()=>{const r=prompt("What accommodation do you need?");if(r){await api("/candidate/review-mode",{method:"POST",json:{application_id:a.id,human_only:false,accommodation:r}});alert("Sent to your recruiter.")}}},"Request an accommodation")),
+  a.submission&&a.submission.status==="awaiting_candidate"?h("div",{class:"card"},h("b",{},`May we present you to ${a.submission.employer}?`),h("pre",{},a.submission.summary),
+   h("div",{class:"row"},h("button",{class:"b",onclick:()=>subDecide(a.submission.id,true)},"Yes, submit me"),h("button",{class:"b d",onclick:()=>subDecide(a.submission.id,false)},"No"))):null,
+  a.assessments.filter(x=>x.status==="assigned").map(x=>h("div",{class:"card"},h("b",{},x.title),h("p",{class:"muted"},"Due "+new Date(x.due_at).toLocaleString()),h("pre",{},x.instructions),
+   (()=>{const ta=h("textarea",{rows:8,style:"width:100%"});return h("div",{},ta,h("div",{class:"row"},h("button",{class:"b",onclick:async()=>{await api(`/candidate/assignments/${x.id}/submit`,{method:"POST",json:{text:ta.value}});load()}},"Submit"),
+    h("button",{class:"b s",onclick:async()=>{const r=prompt("What do you need (e.g. more time, a different format)?");if(r){await api(`/candidate/assignments/${x.id}/accommodation`,{method:"POST",json:{request:r}});load()}}},"Request an accommodation")))})())),
+  a.interviews.filter(i=>i.status==="proposed").map(i=>h("div",{class:"card"},h("b",{},"Pick an interview time"),h("div",{class:"row"},i.slots.map(s=>h("button",{class:"b s",onclick:async()=>{await api(`/candidate/interviews/${i.id}/book`,{method:"POST",json:{slot:s}});alert("Booked — a calendar invitation is on its way.");load()}},new Date(s).toLocaleString()))))),
+  a.interviews.filter(i=>i.status==="scheduled").map(i=>h("p",{},"Interview: "+new Date(i.start_at).toLocaleString())))}
+async function subDecide(id,approve){await api(`/candidate/submissions/${id}`,{method:"POST",json:{approve}});load()}
+function consentRow(k,label,me){const on=me.consents[k];
+ return h("div",{style:"margin:10px 0"},h("div",{class:"row"},h("b",{},label),h("span",{class:"tag"},on?"yes":"no"),
+  h("button",{class:"b s",onclick:async()=>{let signature=null;if(k==="background_check"&&!on){signature=prompt("Type your full name to sign this authorization");if(!signature)return}
+   await api("/candidate/consents",{method:"POST",json:{purpose:k,granted:!on,signature}});load()}},on?"Withdraw":"Agree")),
+  h("details",{},h("summary",{class:"muted"},"Read exactly what this means"),h("pre",{},me.consent_texts[k])))}
+function uploadForm(){const f=h("input",{type:"file",accept:".pdf,.docx,.txt"});
+ return h("div",{class:"row"},f,h("button",{class:"b",onclick:async()=>{if(!f.files[0])return;const fd=new FormData();fd.append("file",f.files[0]);
+  const r=await fetch("/portal/api/candidate/resume",{method:"POST",headers:{"X-Portal-Token":TOKEN},body:fd});alert(r.ok?"Uploaded.":"Upload failed: "+(await r.text()))}},"Upload"))}
+async function download(path,name){const r=await fetch(path,{headers:{"X-Portal-Token":TOKEN}});if(!r.ok){alert("Not available");return}
+ const u=URL.createObjectURL(await r.blob());const a=h("a",{href:u,download:name});document.body.append(a);a.click();a.remove()}
+async function exportData(){const r=await fetch("/portal/api/candidate/export",{headers:{"X-Portal-Token":TOKEN}});const b=await r.blob();const u=URL.createObjectURL(b);const a=h("a",{href:u,download:"my-data.json"});document.body.append(a);a.click();a.remove()}
+async function request(kind){const detail=prompt(kind==="deletion"?"Confirm: we will delete your data unless the law requires us to keep a record. Anything to add?":"Tell us more");if(detail===null)return;
+ const r=await api("/candidate/requests",{method:"POST",json:{kind,detail}});alert("Received. We will respond by "+r.due_on+".")}
+function selfId(){const sx=h("select",{},["","female","male","another","decline"].map(v=>h("option",{value:v},v||"Sex — choose")));
+ const re=h("select",{},["","Hispanic or Latino","White","Black or African American","Asian","Native Hawaiian or Pacific Islander","American Indian or Alaska Native","Two or more races","decline"].map(v=>h("option",{value:v},v||"Race/ethnicity — choose")));
+ return h("div",{class:"row"},sx,re,h("button",{class:"b s",onclick:async()=>{await api("/candidate/self-id",{method:"POST",json:{sex:sx.value||null,race_ethnicity:re.value||null}});load()}},"Save"))}
+load();
+
+</script>
+</body>
+</html>

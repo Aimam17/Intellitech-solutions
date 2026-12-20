@@ -1,0 +1,11 @@
+__pycache__/
+*.egg-info/
+.env
+data/
+*.db
+.pytest_cache/
+.ruff_cache/
+.terraform/
+*.tfstate*
+*.tfvars
+!terraform.tfvars.example
