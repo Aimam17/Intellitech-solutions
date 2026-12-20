@@ -1,0 +1,20 @@
+# Copy to terraform.tfvars (git-ignored).
+region          = "us-east-1"
+environment     = "production"
+domain_name     = "studio.example-books.com"
+certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+
+platform_admins     = "founder@example-books.com"
+alert_email         = "ops@example-books.com"
+shopify_shop        = "example-books.myshopify.com"
+elevenlabs_voice_id = "your-licensed-voice-id"
+mail_domain         = "example-books.com"
+mail_from           = "Example Books <books@example-books.com>"
+
+nat_gateways       = 1
+db_multi_az        = false # true when revenue justifies it
+db_instance_class  = "db.t4g.small"
+api_count          = 1
+worker_count       = 1
+story_budget_usd   = 105
+ad_monthly_cap_usd = 500

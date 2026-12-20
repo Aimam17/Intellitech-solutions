@@ -1,0 +1,89 @@
+name: e-commerce-ebook-workflow deploy
+
+# Builds the selected commit, scans it, pushes it to ECR with an immutable tag, runs migrations as a one-off ECS
+# task and rolls the api, worker and scheduler services (deploy/ecs-deploy.sh).
+#
+# Setup (once): terraform apply in e-commerce-ebook-workflow/infra/terraform, put the third-party keys in the app
+# secret, then in GitHub create the "ebookflow-production" environment with required reviewers and these
+# environment variables (not secrets):
+#   EBOOKFLOW_DEPLOY_ROLE_ARN   terraform output deploy_role_arn
+#   AWS_REGION                   e.g. us-east-1
+#   ECR_REPOSITORY_URL           terraform output ecr_repository_url
+#   ECS_NAME                     e.g. ebookflow-production (cluster name and task-definition prefix)
+#   PRIVATE_SUBNETS              terraform output private_subnet_ids, comma separated
+#   TASK_SECURITY_GROUP          terraform output task_security_group_id
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit SHA or branch to deploy (must have passed CI)"
+        required: true
+        default: main
+
+permissions:
+  contents: read
+  id-token: write   # GitHub OIDC -> AWS deploy role; no stored AWS keys
+
+concurrency:
+  group: ebook-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ebookflow-production
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: e-commerce-ebook-workflow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - id: sha
+        run: echo "tag=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Require a green CI run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.tag }}
+        run: |
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/e-commerce-ebook-workflow.yml/runs?head_sha=$SHA&status=success" --jq '.total_count')
+          if [ "${ok:-0}" -lt 1 ]; then echo "::error::no successful CI run for $SHA"; exit 1; fi
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.EBOOKFLOW_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: ebook-deploy-${{ github.run_id }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: e-commerce-ebook-workflow
+          load: true
+          tags: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
+          build-args: APP_VERSION=${{ steps.sha.outputs.tag }}
+      - name: Scan before pushing
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
+        run: |
+          v=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 1 "$IMAGE"
+      - name: Push (tags are immutable)
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
+        run: |
+          repo="${IMAGE##*/}"
+          if aws ecr describe-images --repository-name "${repo%%:*}" --image-ids imageTag="${IMAGE##*:}" >/dev/null 2>&1; then
+            echo "image already in ECR"
+          else
+            docker push "$IMAGE"
+          fi
+      - name: Migrate and roll services
+        env:
+          IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
+          NAME: ${{ vars.ECS_NAME }}
+          SUBNETS: ${{ vars.PRIVATE_SUBNETS }}
+          SECURITY_GROUP: ${{ vars.TASK_SECURITY_GROUP }}
+        run: deploy/ecs-deploy.sh

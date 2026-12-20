@@ -1,0 +1,208 @@
+name: e-commerce-ebook-workflow
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "e-commerce-ebook-workflow/**"
+      - ".github/workflows/e-commerce-ebook-workflow*.yml"
+  pull_request:
+    paths:
+      - "e-commerce-ebook-workflow/**"
+      - ".github/workflows/e-commerce-ebook-workflow*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ebook-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: e-commerce-ebook-workflow
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Media tools (FFmpeg, fonts; Java is preinstalled for EPUBCheck)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - run: pip install -e ".[dev,validate]"
+      - run: ruff check ebookflow tests
+      - run: pytest -q
+      - name: End-to-end demo (stand-in providers, full-HD video)
+        run: |
+          EBOOKFLOW_DATABASE_URL=sqlite:////tmp/demo.db EBOOKFLOW_DOCUMENT_STORE_PATH=/tmp/assets python -m ebookflow.demo
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-bookworm
+        env:
+          POSTGRES_USER: ro
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: ro
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    env:
+      EBOOKFLOW_DATABASE_URL: postgresql+psycopg://ro:ci-only@localhost:5432/ro
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Media tools (FFmpeg, fonts; Java is preinstalled for EPUBCheck)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - run: pip install -e ".[dev,postgres,validate]"
+      - name: Migrations upgrade, match the models, downgrade and re-upgrade
+        run: |
+          ebookflow-migrate upgrade
+          ebookflow-migrate check
+          ebookflow-migrate downgrade base
+          ebookflow-migrate upgrade
+          ebookflow-migrate current
+      - name: Test suite on PostgreSQL (SKIP LOCKED, leases, enums)
+        env:
+          EBOOKFLOW_TEST_DATABASE_URL: postgresql+psycopg://ro:ci-only@localhost:5432/ro
+        run: pytest -q
+
+  shell-and-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck deploy scripts
+        run: shellcheck -S warning deploy/*.sh
+      - name: Compose file is valid
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: e-commerce-ebook-workflow
+          load: true
+          tags: ebookflow:local
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=ebook
+          cache-to: type=gha,mode=max,scope=ebook
+      - name: Vulnerability scan (fail on fixable critical/high)
+        run: |
+          v=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --format json -o trivy.json ebookflow:local
+          jq -r '.Results[] | .Target as $t | (.Vulnerabilities // [])[] | "\(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) [\($t) \(.PkgPath // "")]"' trivy.json | tee findings.txt
+          test ! -s findings.txt
+      - name: Container runs read-only as non-root (development mode)
+        run: |
+          docker run -d --name dev --read-only --tmpfs /tmp --cap-drop ALL -p 8000:8000 \
+            -e EBOOKFLOW_DATABASE_URL=sqlite:////tmp/ci.db -e EBOOKFLOW_DOCUMENT_STORE_PATH=/tmp/assets \
+            ebookflow:local
+          for _ in $(seq 1 30); do curl -fsS localhost:8000/ready && break; sleep 1; done
+          curl -fsS localhost:8000/ready
+          test "$(docker exec dev id -u)" = "10001"
+          curl -fsSI localhost:8000/health | grep -i "x-frame-options: DENY"
+          docker exec dev ffmpeg -hide_banner -version | head -1
+          docker exec dev java -version
+          docker exec dev python -c "from ebookflow.render import font_path; print(font_path())"
+      - name: Production refuses unsafe settings
+        run: |
+          set +e
+          out=$(docker run --rm -e EBOOKFLOW_ENVIRONMENT=production ebookflow:local ebookflow-worker 2>&1)
+          rc=$?
+          set -e
+          echo "$out" | tail -14
+          test "$rc" -ne 0 && echo "$out" | grep "refusing to start in production" >/dev/null
+      - name: Save image for the stack test
+        run: docker save ebookflow:local | gzip > /tmp/ebookflow.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ebookflow-image
+          path: /tmp/ebookflow.tar.gz
+          retention-days: 1
+
+  stack:
+    # PostgreSQL, ClamAV with real signatures, migrations, API, worker and scheduler from docker-compose.yml.
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ebookflow-image
+          path: /tmp
+      - run: gunzip -c /tmp/ebookflow.tar.gz | docker load
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
+          docker compose up -d --no-build
+          for _ in $(seq 1 180); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q api)" 2>/dev/null || true)
+            [ "$state" = "healthy" ] && break
+            sleep 5
+          done
+          docker compose ps
+          [ "$state" = "healthy" ]
+      - name: Full demo inside the production image on PostgreSQL (EPUBCheck, FFmpeg, print PDFs)
+        run: |
+          docker compose stop worker scheduler   # the demo runs its own worker in-process
+          docker compose exec -T -e EBOOKFLOW_VIDEO_WIDTH=640 -e EBOOKFLOW_VIDEO_HEIGHT=360 \
+            -e EBOOKFLOW_PLATFORM_ADMINS=admin@platform.test api python -m ebookflow.demo
+          docker compose start worker scheduler
+      - name: ClamAV rejects a test virus at upload
+        run: |
+          docker compose exec -T api python - <<'PY'
+          import json, urllib.request, urllib.error, uuid
+          base, who = "http://127.0.0.1:8000", {"X-User-Email": "admin@studio.test"}
+          def call(path, method="GET", body=None, ctype="application/json"):
+              req = urllib.request.Request(base + path, data=body, method=method, headers={**who, "Content-Type": ctype})
+              try:
+                  r = urllib.request.urlopen(req, timeout=60); return r.status, json.loads(r.read() or b"{}")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+          code, t = call("/tenants", "POST", json.dumps({"name": "CI Studio", "slug": "ci-studio", "owner_email": "admin@studio.test"}).encode())
+          assert code == 201, t
+          T = t["id"]
+          def upload(name, data):
+              b = uuid.uuid4().hex
+              parts = (f"--{b}\r\nContent-Disposition: form-data; name=\"source\"\r\n\r\nsocial\r\n"
+                       f"--{b}\r\nContent-Disposition: form-data; name=\"authorization\"\r\n\r\nCI test export\r\n"
+                       f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/csv\r\n\r\n").encode()
+              return call(f"/tenants/{T}/trends/imports", "POST", parts + data + f"\r\n--{b}--\r\n".encode(), f"multipart/form-data; boundary={b}")
+          eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+          bad, good = upload("eicar.csv", eicar), upload("ok.csv", b"topic,metric,value\nowls,interest,70\n")
+          print("eicar:", bad, "\nclean:", good)
+          assert bad[0] == 400 and "malware" in str(bad[1]).lower(), bad
+          assert good[0] == 202, good
+          PY
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 120
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: e-commerce-ebook-workflow/infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -diff
+      - run: terraform init -backend=false
+      - run: terraform validate

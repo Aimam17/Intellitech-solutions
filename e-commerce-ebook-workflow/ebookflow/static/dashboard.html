@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ebookflow studio</title>
+<style>
+:root{--ink:#1d2430;--muted:#5f6b7a;--line:#e1e5ea;--bg:#f7f6f3;--card:#fff;--accent:#3b5bdb;--bad:#c92a2a;--ok:#2b8a3e;--warn:#b35c00}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;gap:14px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{font-size:16px}select,input,textarea{font:inherit;padding:5px;border:1px solid var(--line);border-radius:4px}
+nav{display:flex;flex-wrap:wrap;gap:2px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{border:0;background:none;padding:10px 11px;font:inherit;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+nav button.on{color:var(--ink);border-color:var(--accent)}
+main{padding:18px 20px;max-width:1280px}#err{color:var(--bad);padding:6px 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.kpi b{display:block;font-size:22px}.kpi span{color:var(--muted);font-size:12px}
+table{width:100%;border-collapse:collapse;background:var(--card)}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;background:#eef1f6;font-size:12px}
+.pass{color:var(--ok)}.fail{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}
+button.b{font:inherit;padding:5px 10px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:4px;cursor:pointer}
+button.s{background:#fff;color:var(--accent)}button.d{border-color:var(--bad);background:#fff;color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.pages figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px}.pages img{width:100%;border-radius:4px}
+pre{white-space:pre-wrap;background:#f3f4f6;padding:8px;border-radius:4px;max-height:260px;overflow:auto}
+</style>
+</head>
+<body>
+<header><b>Ebookflow</b><select id="tenant" aria-label="Studio"></select><span class="muted" id="who"></span>
+<span id="devbox" hidden>Dev sign-in <input id="devemail" size="24" aria-label="Development email"></span></header>
+<nav id="tabs"></nav><div id="err" role="alert"></div><main id="main"></main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+function h(tag,attrs,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!==null&&v!==undefined&&v!==false)e.setAttribute(k,v===true?"":v)}
+ for(const k of kids.flat()){if(k===null||k===undefined||k===false)continue;e.append(k instanceof Node?k:document.createTextNode(String(k)))}return e}
+let T=null;const dev=()=>{try{return localStorage.getItem("devEmail")||""}catch(_){return""}};
+function hdrs(){const x={};if(dev())x["X-User-Email"]=dev();return x}
+async function api(path,opts={}){const headers=Object.assign(hdrs(),opts.headers||{});if(opts.json){headers["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+ const r=await fetch(path,{method:opts.method||"GET",headers,body:opts.body});$("#err").textContent="";
+ if(!r.ok){let d;try{d=(await r.json()).detail}catch(_){d=r.statusText}$("#err").textContent=typeof d==="string"?d:JSON.stringify(d);throw new Error(d)}
+ return (r.headers.get("content-type")||"").includes("json")?r.json():r}
+const t=p=>`/tenants/${T}${p}`;const fmt=d=>d?new Date(d).toLocaleString():"";const money=v=>"$"+Number(v||0).toFixed(2);
+function img(assetId,alt){const i=h("img",{alt:alt||""});fetch(t(`/assets/${assetId}/file`),{headers:hdrs()}).then(r=>r.ok?r.blob():null).then(b=>{if(b)i.src=URL.createObjectURL(b)});return i}
+async function openAsset(assetId){const r=await fetch(t(`/assets/${assetId}/file`),{headers:hdrs()});if(!r.ok)return;window.open(URL.createObjectURL(await r.blob()),"_blank","noopener")}
+
+const TABS={Overview:overview,"Approvals":approvals,Tasks:tasks,Ideas:ideas,Characters:characters,Stories:stories,Catalog:catalog,Orders:orders,Marketing:marketing,Inventory:inventory,Budgets:budgets,Agents:agents};
+let current="Overview";
+function tabs(){$("#tabs").replaceChildren(...Object.keys(TABS).map(k=>h("button",{class:k===current?"on":"",onclick:()=>{current=k;tabs();render()}},k)))}
+async function render(){const m=$("#main");m.replaceChildren(h("p",{class:"muted"},"Loading…"));try{m.replaceChildren(...[await TABS[current]()].flat())}catch(e){m.replaceChildren(h("p",{class:"muted"},"Could not load."))}}
+
+async function overview(){const k=await api(t("/dashboard"));
+ const kpi=(label,v)=>h("div",{class:"card kpi"},h("b",{},v),h("span",{},label));
+ return [h("div",{class:"grid"},kpi("Gross revenue (30 days)",money(k.gross_revenue)),...Object.entries(k.revenue_by_channel).map(([c,v])=>kpi(c,money(v))),
+   kpi("Units",k.units),kpi("Published stories",k.published_books),kpi("Pending approvals",k.pending_approvals),kpi("Open tasks",k.open_tasks),kpi("Dead-letter jobs",k.dead_jobs)),
+  h("div",{class:"card"},h("h3",{},"Categories"),h("p",{class:"muted"},"Contribution = receipts − direct costs − production − ads. Actions follow the published rules."),
+   h("table",{},h("tr",{},["Category","Units/month","Margin","Contribution","Action"].map(x=>h("th",{},x))),k.categories.map(c=>h("tr",{},h("td",{},c.category),h("td",{},c.monthly_units),h("td",{},c.margin_pct+"%"),h("td",{},money(c.contribution)),h("td",{},h("span",{class:"tag"},c.action)))))),
+  h("div",{class:"card"},h("h3",{},"Production"),h("div",{class:"row"},Object.entries(k.stories_in_production).map(([s,n])=>h("span",{class:"tag"},`${s}: ${n}`))))]}
+
+async function approvals(){const rows=await api(t("/approvals"));if(!rows.length)return h("p",{class:"muted"},"Nothing waiting for a decision.");
+ return rows.map(a=>h("div",{class:"card"},h("div",{class:"row"},h("span",{class:"tag"},a.action),h("b",{},a.summary)),
+  h("p",{class:"muted"},`needs ${a.required_role} · asked by ${a.requested_by} · ${fmt(a.created_at)}`+(a.amount_usd?` · commits ${money(a.amount_usd)}`:"")),
+  a.payload&&a.payload.preview?h("pre",{},a.payload.preview):null,
+  h("div",{class:"row"},h("button",{class:"b",onclick:()=>decide(a.id,true)},"Approve"),h("button",{class:"b d",onclick:()=>decide(a.id,false)},"Reject"))))}
+async function decide(id,approve){const note=approve?null:prompt("Reason (optional)");await api(t(`/approvals/${id}/decision`),{method:"POST",json:{approve,note}});render()}
+
+async function tasks(){const rows=await api(t("/tasks"));if(!rows.length)return h("p",{class:"muted"},"No open tasks.");
+ return h("table",{},h("tr",{},["Created","Task","Kind",""].map(x=>h("th",{},x))),rows.map(r=>h("tr",{},h("td",{},fmt(r.created_at)),
+  h("td",{},r.title,r.detail&&r.detail.checklist?h("ol",{},r.detail.checklist.map(c=>h("li",{},c))):null,r.detail&&r.detail.package_asset_id?h("button",{class:"b s",onclick:()=>openAsset(r.detail.package_asset_id)},"Download KDP package"):null),
+  h("td",{},h("span",{class:"tag"},r.kind)),h("td",{},h("button",{class:"b s",onclick:async()=>{await api(t(`/tasks/${r.id}/close`),{method:"POST"});render()}},"Done")))))}
+
+async function ideas(){const rows=await api(t("/ideas"));const fr=await api(t("/franchises"));
+ const decideIdea=async(i,ok)=>{if(!ok){await api(t(`/ideas/${i.id}/decision`),{method:"POST",json:{approve:false,note:prompt("Why not?")}});return render()}
+  const f=fr.find(x=>x.id===i.franchise_id)||fr[0];const chars=f.characters.filter(c=>c.approved_by);
+  if(!chars.length){alert(`Approve at least one character in "${f.name}" first (Characters tab).`);return}
+  await api(t(`/ideas/${i.id}/decision`),{method:"POST",json:{approve:true,franchise_id:f.id,character_ids:chars.map(c=>c.id).slice(0,2),category:i.topic}});render()};
+ return [h("div",{class:"row"},h("button",{class:"b s",onclick:async()=>{await api(t("/trends/score"),{method:"POST"});alert("Scoring queued.")}},"Re-score topics")),
+  h("table",{},h("tr",{},["Score","Idea","Factors","Evidence","Status",""].map(x=>h("th",{},x))),rows.map(i=>h("tr",{},
+   h("td",{},h("b",{},i.score),h("div",{class:"muted"},i.band)),h("td",{},h("b",{},i.title),h("div",{class:"muted"},i.premise)),
+   h("td",{class:"muted"},Object.entries(i.factors||{}).map(([k,v])=>`${k} ${Math.round(v)}`).join(" · ")),
+   h("td",{class:"muted"},(i.evidence||[]).slice(0,4).map(e=>h("div",{},`${e.source}: ${e.metric} ${e.value}${e.period?" ("+e.period+")":""}`))),
+   h("td",{},h("span",{class:"tag"},i.status),(i.checks&&(i.checks.rights||[]).length)?h("div",{class:"fail"},"rights: "+i.checks.rights.join(", ")):null),
+   h("td",{},i.status==="proposed"?[h("button",{class:"b",onclick:()=>decideIdea(i,true)},"Approve"),h("button",{class:"b d",onclick:()=>decideIdea(i,false)},"Reject")]:null))))]}
+
+async function characters(){const fr=await api(t("/franchises"));
+ return fr.map(f=>h("div",{class:"card"},h("div",{class:"row"},h("h3",{},f.name),h("span",{class:"tag"},f.theme),f.trademark_checked?h("span",{class:"pass"},"trademark checked"):h("span",{class:"warn"},"name not trademark-checked")),
+  h("p",{class:"muted"},f.description),
+  h("div",{class:"pages"},f.characters.map(c=>h("figure",{},c.reference_asset_ids.length?img(c.reference_asset_ids[c.reference_asset_ids.length-1],"Reference sheet of "+c.name):null,
+   h("figcaption",{},h("b",{},c.name)," v"+c.version,h("div",{class:"muted"},c.bible.appearance||""),c.approved_by?h("div",{class:"pass"},"approved"):h("button",{class:"b s",onclick:async()=>{await api(t(`/characters/${c.id}/approve`),{method:"POST"});render()}},"Approve design"))))),
+  h("button",{class:"b s",onclick:async()=>{const name=prompt("Character name");if(name){await api(t("/characters"),{method:"POST",json:{franchise_id:f.id,name}});render()}}},"Add character")))}
+
+async function stories(){const rows=await api(t("/stories"));
+ return h("table",{},h("tr",{},["Story","State","Version","Cost",""].map(x=>h("th",{},x))),rows.map(s=>h("tr",{},h("td",{},h("b",{},s.title),h("div",{class:"muted"},`ages ${s.age_band} · ${s.category}`)),
+  h("td",{},h("span",{class:"tag"},s.state)),h("td",{},"v"+s.version),h("td",{},money(s.spent_usd)+" / "+money(s.budget_usd)),h("td",{},h("button",{class:"b s",onclick:()=>openStory(s.id)},"Open")))))}
+const FINAL={book:["read_every_page_aloud","illustrations_match_text","age_appropriate","no_unsafe_behaviour","characters_consistent","alt_text_accurate","print_proof_or_preview_checked"],video:["watched_full_video","narration_matches_text","captions_accurate","music_licensed_or_none","promo_clip_appropriate"]};
+async function openStory(id){const s=await api(t(`/stories/${id}`));const m=$("#main");
+ const checklistForm=kind=>{const boxes=FINAL[kind].map(k=>{const c=h("input",{type:"checkbox",id:`${kind}-${k}`});return[c,h("label",{for:`${kind}-${k}`},k.replaceAll("_"," "))," "]});
+  return h("div",{class:"card"},h("b",{},`Final ${kind} sign-off`),h("div",{},boxes),h("button",{class:"b",onclick:async()=>{const checklist={};FINAL[kind].forEach(k=>checklist[k]=$(`#${kind}-${k}`).checked);
+   await api(t(`/stories/${id}/final-approval`),{method:"POST",json:{kind,checklist}});openStory(id)}},`Approve ${kind}`))};
+ m.replaceChildren(h("div",{class:"card"},h("div",{class:"row"},h("h2",{},s.title),h("span",{class:"tag"},s.state),h("span",{},"v"+s.version),h("span",{class:"muted"},`cost ${money(s.spent_usd)} of ${money(s.budget_usd)}`)),
+   h("p",{},s.synopsis),h("p",{class:"muted"},"Objectives: "+(s.objectives||[]).join("; ")),
+   h("label",{},"Studio's creative contribution (shown in the AI statement)",h("textarea",{id:"hc",rows:2,style:"width:100%"},s.human_contribution||"")),
+   h("button",{class:"b s",onclick:async()=>{await api(t(`/stories/${id}`),{method:"PATCH",json:{human_contribution:$("#hc").value}});openStory(id)}},"Save"),
+   h("div",{class:"row",style:"margin-top:8px"},
+    s.state==="STORY_GENERATED"?h("button",{class:"b",onclick:async()=>{await api(t(`/stories/${id}/manuscript/approve`),{method:"POST",json:{notes:prompt("Notes (optional)")||""}});openStory(id)}},"Approve manuscript"):null,
+    ["STORY_GENERATED","ILLUSTRATIONS_GENERATED","BOOK_RENDERED","VIDEO_RENDERED","QA_REVIEW","HUMAN_APPROVED"].includes(s.state)?h("button",{class:"b s",onclick:async()=>{const notes=prompt("What should change in the text?");if(notes){await api(t(`/stories/${id}/request-changes`),{method:"POST",json:{target:"text",notes}});openStory(id)}}},"Request text changes"):null,
+    s.manuscript_approved_version===s.version&&!["IDEA_APPROVED","STORY_GENERATED"].includes(s.state)?h("button",{class:"b s",onclick:async()=>{const pages=(prompt("Pages to redraw (e.g. 3,7)")||"").split(",").map(Number).filter(Boolean);const notes=prompt("What should change?");if(notes){await api(t(`/stories/${id}/request-changes`),{method:"POST",json:{target:"art",notes,pages}});openStory(id)}}},"Request art changes"):null,
+    h("button",{class:"b s",onclick:async()=>{await api(t(`/stories/${id}/qa`),{method:"POST"});alert("QA queued")}},"Re-run QA"))),
+  s.state==="QA_REVIEW"&&s.qa&&s.qa.passed?[checklistForm("book"),checklistForm("video")]:null,
+  s.qa?h("div",{class:"card"},h("h3",{},`Automated QA (v${s.qa.story_version}) — ${s.qa.passed?"passed":"failed"}`),h("table",{},s.qa.checks.map(c=>h("tr",{},h("td",{class:c.status},c.status),h("td",{},c.name),h("td",{class:"muted"},typeof c.detail==="string"?c.detail:JSON.stringify(c.detail)))))):null,
+  h("div",{class:"card"},h("h3",{},"Editions"),h("table",{},s.editions.map(e=>h("tr",{},h("td",{},e.format),h("td",{},"v"+e.story_version),h("td",{class:e.validation.ok?"pass":"fail"},e.validation.ok?"valid":"invalid"),h("td",{class:"muted"},[...(e.validation.errors||[]),...(e.validation.warnings||[])].join("; ")),h("td",{},h("button",{class:"b s",onclick:()=>openAsset(e.asset_ids[0])},"Open")))))),
+  h("div",{class:"pages"},s.pages.map(p=>h("figure",{},p.illustration_asset_id?img(p.illustration_asset_id,p.alt_text):null,h("figcaption",{},h("b",{},p.number+". "),p.text)))))}
+
+async function catalog(){const rows=await api(t("/products"));
+ return h("table",{},h("tr",{},["SKU","Format","Price","Listings",""].map(x=>h("th",{},x))),rows.map(p=>h("tr",{},h("td",{},p.sku),h("td",{},p.format),h("td",{},money(p.price)),
+  h("td",{},p.listings.map(ls=>h("div",{},`${ls.channel}: `,h("span",{class:"tag"},ls.status),ls.external_id?` ${ls.external_id}`:"",
+   ls.channel==="kdp"&&ls.status==="package_ready"?h("button",{class:"b s",onclick:async()=>{const asin=prompt("ASIN (e-book) or ISBN (paperback) after it went live");if(asin){await api(t(`/listings/${ls.id}/kdp-live`),{method:"POST",json:{asin:asin.trim()}});render()}}},"Mark live"):null))),
+  h("td",{},h("button",{class:"b s",onclick:async()=>{const price=prompt("New price");const reason=price&&prompt("Reason");if(reason){await api(t(`/products/${p.id}/price`),{method:"POST",json:{price:Number(price),reason}});alert("Sent for approval")}}},"Change price")))))}
+
+async function orders(){const rows=await api(t("/orders"));
+ return h("table",{},h("tr",{},["Placed","Order","Lines","Status",""].map(x=>h("th",{},x))),rows.map(o=>h("tr",{},h("td",{},fmt(o.placed_at)),h("td",{},o.name,h("div",{class:"muted"},o.buyer_email||"(erased)")),
+  h("td",{},o.lines.map(l=>h("div",{},`${l.quantity} × ${l.sku} ${money(l.unit_price)} `,h("span",{class:"tag"},l.fulfillment)))),h("td",{},h("span",{class:"tag"},o.status)),
+  h("td",{},h("button",{class:"b s",onclick:async()=>{await api(t(`/orders/${o.id}/resend-downloads`),{method:"POST"});alert("Queued")}},"Resend links"),
+   h("button",{class:"b d",onclick:async()=>{const amount=prompt("Refund amount");const reason=amount&&prompt("Reason");if(reason){await api(t(`/orders/${o.id}/refunds`),{method:"POST",json:{amount:Number(amount),reason}});alert("Sent for approval")}}},"Refund")))))}
+
+async function marketing(){const rows=await api(t("/campaigns"));const b=await api(t("/budgets"));
+ return [h("p",{class:"muted"},`Caps: ${money(b.ads.daily_cap_usd)}/day per campaign, ${money(b.ads.monthly_cap_usd)}/month in total (${money(b.ads.committed_this_month_usd)} committed). Audiences are adults: parents, educators, gift buyers.`),
+  h("table",{},h("tr",{},["Campaign","Channel","Budget","Spend","Status"].map(x=>h("th",{},x))),rows.map(c=>h("tr",{},h("td",{},c.name,h("div",{class:"muted"},(c.creative||{}).headline||"")),h("td",{},c.channel),
+   h("td",{},`${money(c.daily_budget)}/day · ${money(c.total_budget)}`),h("td",{},money(c.spend_to_date)),h("td",{},h("span",{class:"tag"},c.status)))))]}
+
+async function inventory(){const inv=await api(t("/inventory"));
+ return [h("p",{class:"muted"},"Print-on-demand and digital products hold no stock. Reorder point = average daily sales × lead time + safety stock."),
+  h("table",{},h("tr",{},["Product","On hand","On order","Safety",""].map(x=>h("th",{},x))),inv.items.map(i=>h("tr",{},h("td",{},i.product_id.slice(0,8)),h("td",{},i.on_hand),h("td",{},i.on_order),h("td",{},i.safety_stock),h("td",{})))),
+  h("h3",{},"Purchase orders"),h("table",{},inv.purchase_orders.map(po=>h("tr",{},h("td",{},fmt(po.created_at)),h("td",{},po.lines.map(l=>`${l.quantity} × ${l.sku}`).join(", ")),h("td",{},money(po.total)),h("td",{},h("span",{class:"tag"},po.status)),
+   h("td",{},po.status==="sent"?h("button",{class:"b s",onclick:async()=>{await api(t(`/purchase-orders/${po.id}/received`),{method:"POST"});render()}},"Received"):null))))]}
+
+async function budgets(){const b=await api(t("/budgets"));
+ return h("table",{},h("tr",{},["Agent","Spent this month","Cap"].map(x=>h("th",{},x))),Object.entries(b.agents).map(([a,v])=>h("tr",{},h("td",{},a),h("td",{},money(v.spent_usd)),h("td",{},money(v.cap_usd)))))}
+
+async function agents(){const rows=await api(t("/jobs"));const pol=await api(t("/policy"));
+ return [h("table",{},h("tr",{},["Created","Job","Agent","Status","Attempts","Error",""].map(x=>h("th",{},x))),rows.map(j=>h("tr",{},h("td",{},fmt(j.created_at)),h("td",{},j.type),h("td",{},j.bot),h("td",{},h("span",{class:"tag"},j.status)),h("td",{},j.attempts),h("td",{class:"muted"},j.last_error||""),
+   h("td",{},j.status==="dead"?h("button",{class:"b s",onclick:async()=>{await api(t(`/jobs/${j.id}/replay`),{method:"POST"});render()}},"Replay"):null)))),
+  h("div",{class:"card"},h("h3",{},"What agents may do"),h("table",{},Object.entries(pol).map(([k,v])=>h("tr",{},h("td",{},k),h("td",{},h("span",{class:"tag"},v.mode)),h("td",{},v.role),h("td",{class:"muted"},v.reason)))))]}
+
+async function boot(){let me;try{me=await api("/me")}catch(_){}
+ $("#devemail").value=dev();$("#devemail").addEventListener("change",e=>{try{localStorage.setItem("devEmail",e.target.value.trim())}catch(_){}location.reload()});
+ if(!me){$("#devbox").hidden=false;$("#main").replaceChildren(h("p",{},"Sign in to continue."));return}
+ $("#devbox").hidden=me.auth!=="dev";$("#who").textContent=me.email;
+ if(!me.memberships.length){$("#main").replaceChildren(h("p",{},"You are not a member of any studio yet."));return}
+ const sel=$("#tenant");sel.replaceChildren(...me.memberships.map(m=>h("option",{value:m.tenant_id},`${m.tenant_id.slice(0,8)} (${m.role})`)));
+ T=sel.value;sel.addEventListener("change",()=>{T=sel.value;render()});tabs();render()}
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "species": "",
+  "appearance": "Short physical description a stranger could draw from.",
+  "colors": {"primary": "#RRGGBB", "secondary": "#RRGGBB", "accent": "#RRGGBB"},
+  "proportions": "e.g. head is one third of body height; round ears; no visible teeth",
+  "clothing": "Signature outfit that never changes between books unless the story calls for it.",
+  "personality": ["curious", "kind"],
+  "voice": "How they speak: short sentences, gentle humour.",
+  "environments": ["approved places this character appears"],
+  "never": ["things this character never does or wears"]
+}

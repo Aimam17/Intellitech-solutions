@@ -1,0 +1,17 @@
+[
+  {"name": "Milo's Moonlight Adventures", "theme": "bedtime", "books": 3,
+   "description": "A sleepy fox cub and gentle night-time discoveries that end in calm and rest.",
+   "style_guide": {"palette": ["#1F2A44", "#F2C14E", "#E8E3D3"], "line": "soft rounded shapes", "lighting": "moonlit, warm lamp glow"}},
+  {"name": "Dino Explorers", "theme": "discovery", "books": 2,
+   "description": "Three young dinosaurs explore nature and learn real facts about plants, weather and fossils.",
+   "style_guide": {"palette": ["#5B8C5A", "#F4A259", "#F4E285"], "line": "bold friendly outlines", "lighting": "bright daylight"}},
+  {"name": "Little Heroes Academy", "theme": "confidence", "books": 2,
+   "description": "Ordinary kids practise everyday courage: trying new things, asking for help, being a good friend.",
+   "style_guide": {"palette": ["#3D5A80", "#EE6C4D", "#E0FBFC"], "line": "clean flat shapes", "lighting": "even and cheerful"}},
+  {"name": "Luna's Learning World", "theme": "education", "books": 2,
+   "description": "Luna turns letters, numbers and shapes into small adventures around her home and town.",
+   "style_guide": {"palette": ["#7B2CBF", "#FFD60A", "#F8F9FA"], "line": "crayon texture", "lighting": "soft classroom light"}},
+  {"name": "Ocean Explorers", "theme": "nature", "books": 1,
+   "description": "A curious sea turtle meets real ocean animals and learns how to care for the sea.",
+   "style_guide": {"palette": ["#0077B6", "#90E0EF", "#FFB703"], "line": "watercolour wash", "lighting": "sunlit water"}}
+]

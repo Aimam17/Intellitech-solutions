@@ -1,0 +1,40 @@
+{
+  "_about": "Editorial and child-safety rules used by the writer, trend scoring and QA. Editors own this file. Matching is case-insensitive on whole words or phrases. A hit in 'blocked_themes' fails QA; 'review_terms' asks the editor to look closely.",
+  "age_bands": {
+    "2-4": {"pages": [12, 20], "max_words_per_page": 25, "max_sentence_words": 10, "video_minutes": [2, 4]},
+    "3-6": {"pages": [16, 32], "max_words_per_page": 45, "max_sentence_words": 14, "video_minutes": [3, 6]},
+    "4-6": {"pages": [20, 32], "max_words_per_page": 60, "max_sentence_words": 16, "video_minutes": [4, 6]},
+    "6-8": {"pages": [24, 40], "max_words_per_page": 110, "max_sentence_words": 20, "video_minutes": [5, 10]},
+    "8-10": {"pages": [40, 80], "max_words_per_page": 220, "max_sentence_words": 26, "video_minutes": [8, 15]}
+  },
+  "blocked_themes": [
+    "kill", "killed", "killing", "murder", "blood", "bloody", "gun", "guns", "knife fight", "suicide", "self-harm",
+    "drugs", "alcohol", "beer", "wine", "cigarette", "vape", "gambling", "sexy", "kiss on the lips", "naked",
+    "torture", "gore", "behead", "shoot", "stab", "hate", "stupid idiot", "shut up and die",
+    "keep it a secret from your parents", "don't tell your mom", "don't tell your dad", "talk to strangers online",
+    "send me a photo", "what is your address"
+  ],
+  "review_terms": [
+    "monster", "scary", "dark forest", "lost", "alone", "crying", "angry", "fight", "fire", "storm", "doctor",
+    "hospital", "dead", "die", "dies", "ghost", "witch", "medicine", "pills", "climb", "water", "ocean", "river"
+  ],
+  "unsafe_imitation": [
+    "play with matches", "lick the battery", "swallow the coin", "jump off the roof", "eat the berries you find",
+    "drink from the bottle under the sink", "hide in the dryer", "hide in the fridge", "ride without a helmet"
+  ],
+  "third_party_ip": [
+    "disney", "pixar", "marvel", "dc comics", "pokemon", "pokémon", "nintendo", "mario", "peppa pig", "paw patrol",
+    "bluey", "cocomelon", "sesame street", "elmo", "dora the explorer", "spongebob", "barbie", "lego", "minecraft",
+    "fortnite", "harry potter", "hogwarts", "frozen", "elsa", "olaf", "mickey", "minnie", "winnie the pooh",
+    "paddington", "peter rabbit", "the gruffalo", "very hungry caterpillar", "curious george", "clifford",
+    "thomas the tank engine", "dr. seuss", "the cat in the hat", "grinch", "pinkalicious", "llama llama",
+    "pete the cat", "elephant and piggie", "daniel tiger", "barney", "teletubbies", "hello kitty", "shrek",
+    "toy story", "cars movie", "lightning mcqueen", "sonic", "pikachu", "batman", "superman", "spider-man",
+    "spiderman", "star wars", "transformers", "my little pony", "care bears", "smurfs", "garfield", "snoopy",
+    "peanuts", "paw-some patrol", "bob the builder", "fireman sam", "pj masks", "octonauts", "hey duggee"
+  ],
+  "living_author_style": [
+    "in the style of", "written like", "mo willems", "julia donaldson", "eric carle", "sandra boynton",
+    "oliver jeffers", "jon klassen", "dav pilkey", "kevin henkes"
+  ]
+}

@@ -1,0 +1,78 @@
+# Local development stack: PostgreSQL, ClamAV, migrations, API, worker and scheduler, with stand-in model, image,
+# voice, Shopify, print and mail providers. Production runs on ECS Fargate (infra/terraform), not on this file.
+name: ebookflow
+
+x-app: &app
+  image: ${EBOOKFLOW_IMAGE:-ebookflow:local}
+  build: .
+  env_file: .env
+  environment:
+    EBOOKFLOW_DATABASE_URL: postgresql+psycopg://ebookflow:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/ebookflow
+    EBOOKFLOW_DOCUMENT_STORE_PATH: /data/assets
+    EBOOKFLOW_FAKE_STATE_DIR: /data/fake
+  volumes:
+    - appdata:/data
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16.6-bookworm
+    environment:
+      POSTGRES_USER: ebookflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ebookflow
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ebookflow"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  clamav:
+    image: clamav/clamav:1.4
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["ebookflow-migrate", "upgrade"]
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      clamav: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: ["ebookflow-worker"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; p=os.environ['EBOOKFLOW_HEARTBEAT_FILE']; sys.exit(0 if time.time()-os.path.getmtime(p) < 120 else 1)"]
+      interval: 30s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  scheduler:
+    <<: *app
+    command: ["ebookflow-scheduler"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+volumes:
+  pgdata:
+  appdata:
