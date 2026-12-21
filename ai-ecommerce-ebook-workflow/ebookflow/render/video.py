@@ -151,12 +151,13 @@ def to_vtt(cues: list[dict]) -> str:
     return "WEBVTT\n\n" + "\n".join(f"{_ts(c['start'], '.')} --> {_ts(c['end'], '.')}\n{c['text']}\n" for c in cues)
 
 
-def _concat(tmp: Path, parts: list[Path], out: Path, reencode: bool = False) -> None:
+def _concat(tmp: Path, parts: list[Path], out: Path, reencode: bool = False, duration: float | None = None) -> None:
     listing = tmp / f"{out.stem}-list.txt"
     listing.write_text("".join(f"file '{p.name}'\n" for p in parts))
     codecs = (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", str(FPS), "-c:a", "aac", "-b:a", "128k",
-               "-ar", "44100", "-ac", "2", "-af", "apad", "-shortest",  # pad audio with silence to the video's end
-               "-movflags", "+faststart"] if reencode else ["-c", "copy"])
+               "-ar", "44100", "-ac", "2", "-movflags", "+faststart"] if reencode else ["-c", "copy"])
+    if reencode and duration:  # pad audio with silence to the known length, then cut both streams there exactly
+        codecs += ["-af", f"apad=whole_dur={duration:.3f}", "-t", f"{duration:.3f}"]
     _run(["-f", "concat", "-safe", "0", "-i", str(listing), *codecs, str(out)])
 
 
@@ -221,7 +222,7 @@ def render_promo(segments: list[Segment], title: str, *, width: int = 1080, heig
         parts.append(card_mp4)
         total += end_card_s
         out = tmp / "promo.mp4"
-        _concat(tmp, parts, out, reencode=True)  # the title card comes from a different source: re-time on join
+        _concat(tmp, parts, out, reencode=True, duration=total)  # the title card comes from another source: re-time on join
         info = probe(out)
         data = out.read_bytes()
     validation = validate_video(info, width, height, expect_subtitles=False, expected_s=total)
