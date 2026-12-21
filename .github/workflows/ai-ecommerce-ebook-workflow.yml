@@ -1,15 +1,15 @@
-name: e-commerce-ebook-workflow
+name: ai-ecommerce-ebook-workflow
 
 on:
   push:
     branches: [main]
     paths:
-      - "e-commerce-ebook-workflow/**"
-      - ".github/workflows/e-commerce-ebook-workflow*.yml"
+      - "ai-ecommerce-ebook-workflow/**"
+      - ".github/workflows/ai-ecommerce-ebook-workflow*.yml"
   pull_request:
     paths:
-      - "e-commerce-ebook-workflow/**"
-      - ".github/workflows/e-commerce-ebook-workflow*.yml"
+      - "ai-ecommerce-ebook-workflow/**"
+      - ".github/workflows/ai-ecommerce-ebook-workflow*.yml"
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ concurrency:
 
 defaults:
   run:
-    working-directory: e-commerce-ebook-workflow
+    working-directory: ai-ecommerce-ebook-workflow
 
 jobs:
   test:
@@ -91,7 +91,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
-          context: e-commerce-ebook-workflow
+          context: ai-ecommerce-ebook-workflow
           load: true
           tags: ebookflow:local
           build-args: APP_VERSION=${{ github.sha }}
@@ -198,7 +198,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: e-commerce-ebook-workflow/infra/terraform
+        working-directory: ai-ecommerce-ebook-workflow/infra/terraform
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3

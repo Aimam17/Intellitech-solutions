@@ -148,6 +148,11 @@ def main() -> int:
     for e in story["editions"]:
         v = e["validation"]
         print(f"     {e['format']:7} ok={v.get('ok')} tool={v.get('tool')} {('warnings: ' + str(len(v.get('warnings', [])))) if v.get('warnings') else ''}")
+        if not v.get("ok"):
+            print(f"       errors: {v.get('errors')}")
+    if story["qa"] is None:
+        raise SystemExit(f"production stopped at {story['state']}; open tasks: "
+                         f"{[t['title'] for t in call('GET', f'/tenants/{T}/tasks', EDITOR)]}")
     for chk in story["qa"]["checks"]:
         print(f"     QA {chk['status']:4} {chk['name']}")
     print(f"     state {story['state']}, production cost so far ${story['spent_usd']}")

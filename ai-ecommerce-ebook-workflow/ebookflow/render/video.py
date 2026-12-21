@@ -151,10 +151,12 @@ def to_vtt(cues: list[dict]) -> str:
     return "WEBVTT\n\n" + "\n".join(f"{_ts(c['start'], '.')} --> {_ts(c['end'], '.')}\n{c['text']}\n" for c in cues)
 
 
-def _concat(tmp: Path, parts: list[Path], out: Path) -> None:
+def _concat(tmp: Path, parts: list[Path], out: Path, reencode: bool = False) -> None:
     listing = tmp / f"{out.stem}-list.txt"
     listing.write_text("".join(f"file '{p.name}'\n" for p in parts))
-    _run(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(out)])
+    codecs = (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", str(FPS), "-c:a", "aac", "-b:a", "128k",
+               "-ar", "44100", "-ac", "2", "-movflags", "+faststart"] if reencode else ["-c", "copy"])
+    _run(["-f", "concat", "-safe", "0", "-i", str(listing), *codecs, str(out)])
 
 
 def render_story_video(segments: list[Segment], *, width: int = 1920, height: int = 1080,
@@ -210,13 +212,15 @@ def render_promo(segments: list[Segment], title: str, *, width: int = 1080, heig
         _still(end_card_png or segments[0].image_png, width, height, title_card=f"{title} — available now").save(card)
         card_mp4 = tmp / "card.mp4"
         frames = round(end_card_s * FPS)
-        _run(["-loop", "1", "-i", str(card), "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-              "-vf", f"scale={width}:{height},format=yuv420p,fps={FPS}", "-frames:v", str(frames), "-t", str(end_card_s),
-              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "128k", str(card_mp4)])
+        _run(["-loop", "1", "-framerate", str(FPS), "-t", str(end_card_s), "-i", str(card),
+              "-f", "lavfi", "-t", str(end_card_s), "-i", "anullsrc=r=44100:cl=stereo",  # silence of exact length
+              "-vf", f"scale={width}:{height},format=yuv420p", "-frames:v", str(frames),
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+              str(card_mp4)])
         parts.append(card_mp4)
         total += end_card_s
         out = tmp / "promo.mp4"
-        _concat(tmp, parts, out)
+        _concat(tmp, parts, out, reencode=True)  # the title card comes from a different source: re-time on join
         info = probe(out)
         data = out.read_bytes()
     validation = validate_video(info, width, height, expect_subtitles=False, expected_s=total)

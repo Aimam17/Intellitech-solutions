@@ -1,9 +1,9 @@
-name: e-commerce-ebook-workflow deploy
+name: ai-ecommerce-ebook-workflow deploy
 
 # Builds the selected commit, scans it, pushes it to ECR with an immutable tag, runs migrations as a one-off ECS
 # task and rolls the api, worker and scheduler services (deploy/ecs-deploy.sh).
 #
-# Setup (once): terraform apply in e-commerce-ebook-workflow/infra/terraform, put the third-party keys in the app
+# Setup (once): terraform apply in ai-ecommerce-ebook-workflow/infra/terraform, put the third-party keys in the app
 # secret, then in GitHub create the "ebookflow-production" environment with required reviewers and these
 # environment variables (not secrets):
 #   EBOOKFLOW_DEPLOY_ROLE_ARN   terraform output deploy_role_arn
@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: e-commerce-ebook-workflow
+        working-directory: ai-ecommerce-ebook-workflow
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.sha.outputs.tag }}
         run: |
-          ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/e-commerce-ebook-workflow.yml/runs?head_sha=$SHA&status=success" --jq '.total_count')
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ai-ecommerce-ebook-workflow.yml/runs?head_sha=$SHA&status=success" --jq '.total_count')
           if [ "${ok:-0}" -lt 1 ]; then echo "::error::no successful CI run for $SHA"; exit 1; fi
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -59,7 +59,7 @@ jobs:
       - name: Build
         uses: docker/build-push-action@v6
         with:
-          context: e-commerce-ebook-workflow
+          context: ai-ecommerce-ebook-workflow
           load: true
           tags: ${{ vars.ECR_REPOSITORY_URL }}:${{ steps.sha.outputs.tag }}
           build-args: APP_VERSION=${{ steps.sha.outputs.tag }}

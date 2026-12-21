@@ -1,4 +1,4 @@
-# E-commerce E-book Workflow (Ebookflow)
+# AI E-commerce E-book Workflow (Ebookflow)
 
 An AI-assisted children's publishing studio: it researches demand from data the studio is authorized to use,
 writes original illustrated stories, renders EPUB, PDF and print-ready books, produces narrated videos and promo

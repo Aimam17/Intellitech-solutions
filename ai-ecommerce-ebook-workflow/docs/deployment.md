@@ -56,7 +56,7 @@ workflow needs cross-service fan-out the queue can't express.
    * Create the environment `ebookflow-production` with required reviewers.
    * Add these variables: `EBOOKFLOW_DEPLOY_ROLE_ARN`, `AWS_REGION`, `ECR_REPOSITORY_URL`, `ECS_NAME`
      (`ebookflow-production`), `PRIVATE_SUBNETS` and `TASK_SECURITY_GROUP`.
-8. **First release.** Run *e-commerce-ebook-workflow deploy* on a commit with green CI. It builds, scans and pushes
+8. **First release.** Run *ai-ecommerce-ebook-workflow deploy* on a commit with green CI. It builds, scans and pushes
    the image, runs migrations as a one-off task, then rolls the services.
 9. **First studio.** Sign in with an address in `platform_admins`, call `POST /tenants` (it seeds the five starter
    franchises), add the team, and have a publisher record each franchise's trademark search.
