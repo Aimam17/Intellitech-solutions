@@ -155,7 +155,8 @@ def _concat(tmp: Path, parts: list[Path], out: Path, reencode: bool = False) -> 
     listing = tmp / f"{out.stem}-list.txt"
     listing.write_text("".join(f"file '{p.name}'\n" for p in parts))
     codecs = (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", str(FPS), "-c:a", "aac", "-b:a", "128k",
-               "-ar", "44100", "-ac", "2", "-movflags", "+faststart"] if reencode else ["-c", "copy"])
+               "-ar", "44100", "-ac", "2", "-af", "apad", "-shortest",  # pad audio with silence to the video's end
+               "-movflags", "+faststart"] if reencode else ["-c", "copy"])
     _run(["-f", "concat", "-safe", "0", "-i", str(listing), *codecs, str(out)])
 
 
