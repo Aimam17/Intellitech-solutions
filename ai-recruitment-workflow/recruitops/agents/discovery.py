@@ -6,7 +6,7 @@ import csv
 import io
 import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, type_coerce
 
 from recruitops import candidates, providers
 from recruitops.agents.base import AgentContext, handles
@@ -14,6 +14,7 @@ from recruitops.agents.communication import is_suppressed, queue_message, sender
 from recruitops.integrations.embeddings import cosine
 from recruitops.integrations.jobboards import focus_of
 from recruitops.models import (
+    EMBEDDING_DIM,
     Candidate,
     CandidateEmbedding,
     DataLicense,
@@ -195,10 +196,13 @@ def _semantic_matches(ctx: AgentContext, req) -> dict[str, set[str]]:
     rows = None if pg else list(ctx.session.scalars(select(CandidateEmbedding).where(
         CandidateEmbedding.tenant_id == ctx.tenant_id, CandidateEmbedding.model == emb.model)))
     for crit, vec in zip(req.criteria, vectors, strict=True):
-        if pg:
+        if pg:  # pgvector's cosine distance operator (<=>), on the column seen as a vector type
+            from pgvector.sqlalchemy import Vector
+
+            column = type_coerce(CandidateEmbedding.embedding, Vector(EMBEDDING_DIM))
             ids = ctx.session.scalars(select(CandidateEmbedding.candidate_id).where(
                 CandidateEmbedding.tenant_id == ctx.tenant_id, CandidateEmbedding.model == emb.model,
-                CandidateEmbedding.embedding.cosine_distance(vec) <= limit).limit(200))
+                column.cosine_distance(vec) <= limit).limit(200))
         else:
             ids = [r.candidate_id for r in rows if 1 - cosine(r.embedding, vec) <= limit]
         for cid in ids:
