@@ -94,6 +94,18 @@ class LLM(ABC):
     @abstractmethod
     def _search_terms(self, criteria: list[dict]) -> list[str]: ...
 
+    @abstractmethod
+    def _career(self, document: str) -> dict: ...
+
+    def career_feedback(self, redacted_resume: str) -> list[dict]:
+        """CareerAI: advice to a subscriber about their own résumé (clarity, evidence, structure). Never a score."""
+        out = []
+        for item in (self._career(redacted_resume).get("suggestions") or [])[:10]:
+            area, text = str(item.get("area", "")).strip()[:60], str(item.get("suggestion", "")).strip()[:500]
+            if area and text:
+                out.append({"area": area, "suggestion": text})
+        return out
+
     # -- validated public API ---------------------------------------------------------------------------
     def draft_criteria(self, title: str, description: str) -> tuple[list[dict], list[str]]:
         """(criteria, refused) – criteria that read as proxies for protected traits are refused with a reason."""
@@ -279,6 +291,14 @@ class FakeLLM(LLM):
         titles = ", ".join(p["title"] for p in postings[:5])
         return f"{company} is hiring: {titles}. Open technical roles: {len(postings)}."
 
+    def _career(self, document):
+        self._use("career_feedback", len(document) // 4)
+        tips = [{"area": "Evidence", "suggestion": "Add a measurable result to each recent role (scale, time saved, "
+                 "incidents reduced)."}]
+        if "certification" not in document.lower():
+            tips.append({"area": "Certifications", "suggestion": "List current certifications with the year earned."})
+        return {"suggestions": tips}
+
     def _search_terms(self, criteria):
         self._use("search_terms", 50)
         terms = []
@@ -355,6 +375,13 @@ class ClaudeLLM(LLM):
             f"Prepare a short sales brief about {company}'s technical hiring for a recruiter's call: roles, "
             'patterns, likely needs. Return {"brief"}.'), json.dumps(postings[:25]), 800)
         return str(r.get("brief", ""))
+
+    def _career(self, document):
+        return self._call("career_feedback", (
+            "You are helping a job seeker improve their own résumé. Give up to 8 specific, practical suggestions "
+            "about clarity, structure and showing evidence of skills (results, scale, tools, certifications). Do not "
+            "rate or score the person, do not guess anything about them, and do not suggest stating age, family, "
+            'health or other personal characteristics. Return {"suggestions": [{"area", "suggestion"}]}.'), document, 1200)
 
     def _search_terms(self, criteria):
         r = self._call("search_terms", "List up to 10 concise keyword search terms (skills, tools, certifications) "

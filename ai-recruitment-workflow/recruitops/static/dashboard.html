@@ -46,10 +46,56 @@ async function api(path,opts={}){const headers=Object.assign({},opts.headers||{}
 const t=p=>`/tenants/${T}${p}`;
 const fmt=d=>d?new Date(d).toLocaleString():"";
 
-const TABS={"Review queue":queue,"Tasks":tasks,"Requisitions":reqs,"Candidates":cands,"Employers":emps,"Compliance":compl,"Jobs":jobs};
-let current="Review queue";
+const TABS={"Command center":center,"Review queue":queue,"Tasks":tasks,"Prospects":prospects,"Requisitions":reqs,"Candidates":cands,"Employers":emps,"Finance":fin,"Compliance":compl,"Jobs":jobs};
+let current="Command center",ME=null,LIVE=null;
+function stopLive(){if(LIVE){if(LIVE.close)LIVE.close();else clearInterval(LIVE);LIVE=null}}
 function tabs(){const n=$("#tabs");n.replaceChildren(...Object.keys(TABS).map(k=>h("button",{class:k===current?"on":"",onclick:()=>{current=k;tabs();render()}},k)))}
-async function render(){const m=$("#main");m.replaceChildren(h("p",{class:"muted"},"Loading…"));try{m.replaceChildren(...[await TABS[current]()].flat())}catch(e){m.replaceChildren(h("p",{class:"muted"},"Could not load."))}}
+async function render(){stopLive();const m=$("#main");m.replaceChildren(h("p",{class:"muted"},"Loading…"));try{m.replaceChildren(...[await TABS[current]()].flat())}catch(e){m.replaceChildren(h("p",{class:"muted"},"Could not load."))}}
+
+// ---- live command center: agent graph, queue, approvals, activity (ids and actions only, no candidate data)
+const COLORS={idle:"#9aa7b3",queued:"#b7791f",working:"#1f5f8b",paused:"#6b7280",attention:"#a32121"};
+const SVGNS="http://www.w3.org/2000/svg";
+function svg(tag,attrs,...kids){const e=document.createElementNS(SVGNS,tag);for(const [k,v] of Object.entries(attrs||{}))e.setAttribute(k,v);for(const k of kids)e.append(k instanceof Node?k:document.createTextNode(String(k)));return e}
+function graph(snap){
+ const pos={orchestrator:[450,40],discovery:[90,150],sourcing:[300,150],communication:[600,150],monitoring:[810,150],qualification:[300,260],assessment:[200,370],verification:[400,370],interview:[200,470]};  // dependency layout: orchestrator on top
+ const g=svg("svg",{viewBox:"0 0 900 500",width:"100%",style:"max-height:420px",role:"img","aria-label":"Agent workflow"});
+ for(const e of snap.edges){const [x1,y1]=pos[e.from],[x2,y2]=pos[e.to];g.append(svg("line",{x1,y1:y1+18,x2,y2:y2-18,stroke:"#c9d1d9","stroke-width":2}))}
+ for(const a of snap.agents){const [x,y]=pos[a.agent];const c=COLORS[a.state]||"#999";const n=a.jobs;
+  g.append(svg("g",{},svg("rect",{x:x-80,y:y-18,width:160,height:36,rx:6,fill:"#fff",stroke:c,"stroke-width":3}),
+   svg("text",{x,y:y-2,"text-anchor":"middle","font-size":13,"font-weight":600},a.title),
+   svg("text",{x,y:y+13,"text-anchor":"middle","font-size":11,fill:c},`${a.state} · ${(n.pending||0)+(n.failed||0)} queued · ${n.dead||0} dead`)))}
+ return g}
+async function center(){
+ const box=h("div"),table=h("div"),act=h("div");
+ const draw=snap=>{box.replaceChildren(h("div",{class:"row"},h("b",{},`${snap.pending_approvals} waiting for a person`),h("span",{class:"muted"},"updated "+fmt(snap.at))),graph(snap));
+  table.replaceChildren(h("table",{},h("tr",{},["Agent","Does","State","AI spend (month)","Cap",""].map(x=>h("th",{},x))),snap.agents.map(a=>h("tr",{},
+   h("td",{},h("b",{},a.title)),h("td",{class:"muted"},a.responsibilities),h("td",{},h("span",{class:"tag"},a.state),a.pause_reason?h("div",{class:"muted"},a.pause_reason):null),
+   h("td",{},"$"+a.spend_this_month_usd),h("td",{},a.monthly_budget_usd?"$"+a.monthly_budget_usd:"—"),
+   h("td",{},h("div",{class:"row",style:"flex-wrap:nowrap"},h("button",{class:"b s",onclick:async()=>{if(a.paused){await api(t(`/agents/${a.agent}`),{method:"PUT",json:{paused:false}})}else{const r=prompt(`Why pause ${a.title}? (shown to the team)`);if(!r)return;await api(t(`/agents/${a.agent}`),{method:"PUT",json:{paused:true,reason:r}})}render()}},a.paused?"Resume":"Pause"),
+    h("button",{class:"b s",onclick:async()=>{const v=prompt("Monthly AI cap in USD (empty to remove)",a.monthly_budget_usd||"");if(v===null)return;await api(t(`/agents/${a.agent}`),{method:"PUT",json:v.trim()?{monthly_budget_usd:v.trim()}:{clear_budget:true}});render()}},"Cap")))))));
+  act.replaceChildren(h("h4",{},"Recent activity"),h("table",{},snap.activity.map(e=>h("tr",{},h("td",{class:"muted"},fmt(e.at)),h("td",{},e.actor),h("td",{},e.action),h("td",{class:"muted"},e.entity||"")))))};
+ draw(await api(t("/command-center")));
+ if(ME&&ME.auth==="alb"&&"WebSocket" in window){const ws=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/tenants/${T}/ws/command-center`);ws.onmessage=ev=>draw(JSON.parse(ev.data));LIVE=ws}
+ else{LIVE=setInterval(async()=>{try{draw(await api(t("/command-center")))}catch(_){}},4000)}
+ return [h("div",{class:"card"},box),h("div",{class:"card"},table),h("div",{class:"card"},act)]}
+
+async function prospects(){const [rows,sig]=await Promise.all([api(t("/leads")),api(t("/discovery/signals"))]);
+ return [h("p",{class:"muted"},"Companies hiring for the agency's focus areas, in priority order from documented hiring signals: "+Object.entries(sig).map(([k,v])=>`${k} ${v.weight}`).join(", ")+". Companies only, never candidates."),
+  h("table",{},h("tr",{},["Priority","Company","Role","Location","Area","Signals","Status"].map(x=>h("th",{},x))),rows.map(l=>h("tr",{},h("td",{},h("b",{},l.priority_score)),h("td",{},l.company),h("td",{},l.job_title),h("td",{},l.location||""),h("td",{},l.focus_area||""),
+   h("td",{class:"muted"},Object.entries(l.signals||{}).map(([k,v])=>`${k}: ${v}`).join(" · ")),h("td",{},l.status))))]}
+
+async function fin(){
+ const yr=new Date().getFullYear();let rep,exp;
+ try{[rep,exp]=await Promise.all([api(t(`/finance/report?year=${yr}`)),api(t(`/expenses?year=${yr}`))])}catch(e){return h("p",{class:"muted"},"Finance is for leads and owners.")}
+ const f={d:h("input",{type:"date"}),c:h("select",{},["cloud","ai","data","communications","crm","monitoring","marketing","recruitment_support","administration","legal","branding","development","security","other"].map(x=>h("option",{},x))),v:h("input",{placeholder:"vendor"}),a:h("input",{placeholder:"amount",size:8})};
+ const pl=rep.planning;
+ return [h("div",{class:"card"},h("h4",{},`${yr}: invoiced $${rep.totals.revenue_invoiced}, expenses $${rep.totals.expenses}, surplus $${rep.totals.surplus}`),
+   h("table",{},h("tr",{},["Month","Invoiced","Collected","Expenses","Surplus"].map(x=>h("th",{},x))),rep.months.filter(m=>m.revenue_invoiced!=="0.00"||m.expenses!=="0.00").map(m=>h("tr",{},h("td",{},m.month),h("td",{},m.revenue_invoiced),h("td",{},m.revenue_collected),h("td",{},m.expenses),h("td",{},m.surplus))))),
+  h("div",{class:"card"},h("h4",{},"Record an expense"),h("div",{class:"row"},f.d,f.c,f.v,f.a,h("button",{class:"b",onclick:async()=>{await api(t("/expenses"),{method:"POST",json:{spent_on:f.d.value,category:f.c.value,vendor:f.v.value,amount:f.a.value}});render()}},"Add")),
+   h("table",{},exp.slice(0,30).map(e=>h("tr",{},h("td",{},e.spent_on),h("td",{},e.category),h("td",{},e.vendor),h("td",{},e.amount))))),
+  h("div",{class:"card"},h("h4",{},"Planning figures (assumptions, not forecasts)"),h("p",{class:"muted"},pl.note),
+   h("table",{},h("tr",{},["Scenario","Revenue","Expenses","Surplus"].map(x=>h("th",{},x))),Object.entries(pl.scenarios).map(([k,v])=>h("tr",{},h("td",{},k),h("td",{},v.revenue.toLocaleString()),h("td",{},v.expenses.toLocaleString()),h("td",{},v.surplus.toLocaleString())))),
+   h("p",{class:"muted"},`Lean overhead $${pl.lean_monthly_overhead}/month. Also account for: ${pl.also_account_for.join(", ")}.`))]}
 
 async function queue(){
  const rows=await api(t("/approvals"));
@@ -111,12 +157,32 @@ async function cands(){
  return [h("div",{class:"row"},box,h("button",{class:"b",onclick:go},"Search")),out]}
 
 async function emps(){const rows=await api(t("/employers"));
- return h("table",{},h("tr",{},["Employer","Status","Fee","Guarantee","ATS"].map(x=>h("th",{},x))),rows.map(e=>h("tr",{},h("td",{},e.name),h("td",{},e.status),h("td",{},e.fee_percent+"%"),h("td",{},e.guarantee_days+" days"),h("td",{},e.ats))))}
+ const propose=async e=>{const fee=prompt("Fee % of base salary (12-20)",e.fee_percent);if(!fee)return;const g=prompt("Guarantee days",e.guarantee_days);const pt=prompt("Payment terms (days)",e.payment_terms_days);const ref=prompt("Agreement reference",e.agreement_ref||"");if(!ref)return;
+  await api(t(`/employers/${e.id}/agreement`),{method:"POST",json:{fee_percent:fee,guarantee_days:+g,payment_terms_days:+pt,agreement_ref:ref}});alert("Sent to the owner for approval.");render()};
+ return h("table",{},h("tr",{},["Employer","Status","Agreement","Fee","Guarantee","ATS",""].map(x=>h("th",{},x))),rows.map(e=>h("tr",{},h("td",{},e.name),h("td",{},e.status),
+  h("td",{},h("span",{class:"tag"},e.agreement_status),e.agreement_approved_by?h("div",{class:"muted"},"by "+e.agreement_approved_by):null),h("td",{},e.fee_percent+"%"),h("td",{},e.guarantee_days+" days"),h("td",{},e.ats),
+  h("td",{},h("button",{class:"b s",onclick:()=>propose(e)},"Propose terms")))))}
+
+async function accessReview(){const box=h("div");
+ const show=async()=>{let rows;try{rows=await api(t("/compliance/access-reviews"))}catch(e){box.replaceChildren(h("p",{class:"muted"},"Access reviews are for compliance officers and the owner."));return}
+  const open=rows.find(r=>r.status==="open");
+  if(!open){box.replaceChildren(h("p",{class:"muted"},rows[0]?`Last review completed ${fmt(rows[0].completed_at)} by ${rows[0].completed_by}.`:"No review yet."),h("button",{class:"b",onclick:async()=>{await api(t("/compliance/access-reviews"),{method:"POST"});show()}},"Start access review"));return}
+  const sel={};box.replaceChildren(h("p",{},`Review due ${open.due_on}: decide for every member.`),h("table",{},h("tr",{},["Member","Role","Last seen","Decision"].map(x=>h("th",{},x))),open.items.map(i=>{sel[i.email]=h("select",{},["keep","revoke"].map(x=>h("option",{},x)));return h("tr",{},h("td",{},i.email),h("td",{},i.role),h("td",{},i.last_seen_at?fmt(i.last_seen_at):"never"),h("td",{},sel[i.email]))})),
+   h("button",{class:"b",onclick:async()=>{await api(t(`/compliance/access-reviews/${open.id}/complete`),{method:"POST",json:{decisions:Object.entries(sel).map(([email,s])=>({email,decision:s.value}))}});show()}},"Complete review"))};
+ show();return h("div",{class:"card"},h("h4",{},"Access review"),box)}
 
 async function compl(){
  const pol=await api(t("/compliance/policy"));const reqs=await api(t("/compliance/data-requests"));
+ let ov=null;try{ov=await api(t("/compliance/overview"))}catch(_){}
  const bias=h("div");
- return [h("div",{class:"card"},h("h4",{},"Open candidate requests"),reqs.length?h("table",{},reqs.map(r=>h("tr",{},h("td",{},r.kind),h("td",{},r.detail||""),h("td",{},"due "+r.due_on)))):h("p",{class:"muted"},"None.")),
+ return [ov?h("div",{class:"card"},h("h4",{},"Overview"),h("table",{},
+   h("tr",{},h("td",{},"Consents on record"),h("td",{},Object.entries(ov.consents_granted).map(([k,v])=>`${k}: ${v}`).join(" · ")||"none")),
+   h("tr",{},h("td",{},"Notices sent"),h("td",{},Object.entries(ov.notices_sent).map(([k,v])=>`${k}: ${v}`).join(" · ")||"none")),
+   h("tr",{},h("td",{},"Privacy requests"),h("td",{},Object.entries(ov.data_requests).map(([k,v])=>`${k}: ${v}`).join(" · ")||"none")),
+   h("tr",{},h("td",{},"Audit events (30 days)"),h("td",{},ov.audit_events_30d)),
+   h("tr",{},h("td",{},"Fairness monitoring"),h("td",{},`${ov.fairness.stages_below_threshold} stage(s) below the ${ov.fairness.threshold} impact-ratio threshold`)))):null,
+  await accessReview(),
+  h("div",{class:"card"},h("h4",{},"Open candidate requests"),reqs.length?h("table",{},reqs.map(r=>h("tr",{},h("td",{},r.kind),h("td",{},r.detail||""),h("td",{},"due "+r.due_on)))):h("p",{class:"muted"},"None.")),
   h("div",{class:"card"},h("h4",{},"Selection-rate impact ratios (compliance officers only)"),h("button",{class:"b s",onclick:async()=>{const r=await api(t("/compliance/bias-report"));bias.replaceChildren(h("pre",{},JSON.stringify(r,null,2)))}},"Run report"),bias),
   h("div",{class:"card"},h("h4",{},"What agents may do"),h("table",{},h("tr",{},["Action","Mode","Approver"].map(x=>h("th",{},x))),Object.entries(pol).map(([k,v])=>h("tr",{},h("td",{},k),h("td",{},h("span",{class:"tag"},v.mode)),h("td",{},v.required_role||"")))))]}
 
@@ -130,7 +196,7 @@ async function boot(){
  if(!me){$("#main").replaceChildren(h("p",{},"Sign in to continue."));return}
  // Development sign-in only: in production the load balancer signs staff in and this box never shows.
  $("#devbox").hidden=me.auth!=="dev";
- $("#who").textContent=me.email;
+ $("#who").textContent=me.email;ME=me;
  const sel=$("#tenant");sel.replaceChildren(...me.memberships.map(m=>h("option",{value:m.tenant_id},`${m.tenant_id.slice(0,8)} (${m.role})`)));
  if(!me.memberships.length){$("#main").replaceChildren(h("p",{},"You are not a member of any agency yet."));return}
  T=sel.value;sel.addEventListener("change",()=>{T=sel.value;render()});

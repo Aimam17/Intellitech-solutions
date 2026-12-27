@@ -78,6 +78,9 @@ locals {
       compare    = "LessThanThreshold"
       dimensions = { ClusterName = aws_ecs_cluster.main.name, ServiceName = aws_ecs_service.worker.name }
     }
+  }
+  # Always-on scheduler: alarm when it is not running. EventBridge Scheduler: alarm when it cannot start the task.
+  scheduler_alarms = {
     scheduler-running = {
       namespace  = "ECS/ContainerInsights"
       metric     = "RunningTaskCount"
@@ -86,11 +89,20 @@ locals {
       compare    = "LessThanThreshold"
       dimensions = { ClusterName = aws_ecs_cluster.main.name, ServiceName = aws_ecs_service.scheduler.name }
     }
+    scheduler-errors = {
+      namespace  = "AWS/Scheduler"
+      metric     = "TargetErrorCount"
+      stat       = "Sum"
+      threshold  = 0
+      compare    = "GreaterThanThreshold"
+      dimensions = { ScheduleGroup = "default" }
+    }
   }
+  scheduler_alarm = { for k, v in local.scheduler_alarms : k => v if contains(var.scheduler_mode == "service" ? ["scheduler-running"] : ["scheduler-errors"], k) }
 }
 
 resource "aws_cloudwatch_metric_alarm" "platform" {
-  for_each            = local.alarms
+  for_each            = merge(local.alarms, local.scheduler_alarm)
   alarm_name          = "${local.name}-${each.key}"
   namespace           = each.value.namespace
   metric_name         = each.value.metric
@@ -226,4 +238,104 @@ resource "aws_iam_role_policy" "deploy" {
       { Sid = "Logs", Effect = "Allow", Action = ["logs:GetLogEvents"], Resource = "${aws_cloudwatch_log_group.app.arn}:*" },
     ]
   })
+}
+
+# ---------------------------------------------------------------- EventBridge Scheduler (scheduler_mode = "eventbridge")
+# Runs the scheduler task once every 5 minutes instead of keeping a service up. Its jobs are idempotent per time
+# slot, so a late or repeated run never duplicates work. The target names the task definition family without a
+# revision, so each run uses the latest revision the deploy workflow registered.
+resource "aws_iam_role" "eventbridge_scheduler" {
+  count = var.scheduler_mode == "eventbridge" ? 1 : 0
+  name  = "${local.name}-eventbridge-scheduler"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole"
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id } }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "eventbridge_scheduler" {
+  count = var.scheduler_mode == "eventbridge" ? 1 : 0
+  role  = aws_iam_role.eventbridge_scheduler[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow", Action = "ecs:RunTask"
+        Resource  = ["${aws_ecs_task_definition.app["scheduler"].arn_without_revision}:*", aws_ecs_task_definition.app["scheduler"].arn_without_revision]
+        Condition = { ArnLike = { "ecs:cluster" = aws_ecs_cluster.main.arn } }
+      },
+      { Effect = "Allow", Action = "iam:PassRole", Resource = [aws_iam_role.execution.arn, aws_iam_role.task.arn] },
+    ]
+  })
+}
+
+resource "aws_scheduler_schedule" "tick" {
+  #checkov:skip=CKV_AWS_297:The schedule holds no sensitive data (a task definition name and network ids)
+  count                        = var.scheduler_mode == "eventbridge" ? 1 : 0
+  name                         = "${local.name}-tick"
+  schedule_expression          = "rate(5 minutes)"
+  schedule_expression_timezone = var.timezone
+  flexible_time_window {
+    mode = "OFF"
+  }
+  target {
+    arn      = aws_ecs_cluster.main.arn
+    role_arn = aws_iam_role.eventbridge_scheduler[0].arn
+    ecs_parameters {
+      task_definition_arn = aws_ecs_task_definition.app["scheduler"].arn_without_revision
+      launch_type         = "FARGATE"
+      task_count          = 1
+      network_configuration {
+        subnets          = aws_subnet.private[*].id
+        security_groups  = [aws_security_group.tasks.id]
+        assign_public_ip = false
+      }
+    }
+    retry_policy {
+      maximum_retry_attempts       = 2
+      maximum_event_age_in_seconds = 240
+    }
+  }
+}
+
+# ---------------------------------------------------------------- Managed Prometheus (enable_managed_prometheus = true)
+# The ADOT sidecar in each API task scrapes 127.0.0.1:8000/metrics with the bearer token and remote-writes here.
+# Point Amazon Managed Grafana (or any Grafana with SigV4) at the workspace and import deploy/grafana/recruitops.json.
+resource "aws_prometheus_workspace" "main" {
+  count = var.enable_managed_prometheus ? 1 : 0
+  alias = local.name
+  logging_configuration {
+    log_group_arn = "${aws_cloudwatch_log_group.prometheus[0].arn}:*"
+  }
+}
+
+resource "aws_cloudwatch_log_group" "prometheus" {
+  count             = var.enable_managed_prometheus ? 1 : 0
+  name              = "/aws/prometheus/${local.name}"
+  retention_in_days = 90
+  kms_key_id        = aws_kms_key.main.arn
+}
+
+locals {
+  adot_config = var.enable_managed_prometheus ? yamlencode({
+    extensions = { sigv4auth = { region = var.region, service = "aps" } }
+    receivers = { prometheus = { config = { scrape_configs = [{
+      job_name        = "recruitops"
+      scrape_interval = "30s"
+      metrics_path    = "/metrics"
+      authorization   = { credentials = "$${env:RECRUITOPS_METRICS_TOKEN}" }
+      static_configs  = [{ targets = ["127.0.0.1:8000"] }]
+    }] } } }
+    exporters = { prometheusremotewrite = {
+      endpoint = "${aws_prometheus_workspace.main[0].prometheus_endpoint}api/v1/remote_write"
+      auth     = { authenticator = "sigv4auth" }
+    } }
+    service = {
+      extensions = ["sigv4auth"]
+      pipelines  = { metrics = { receivers = ["prometheus"], exporters = ["prometheusremotewrite"] } }
+    }
+  }) : ""
 }

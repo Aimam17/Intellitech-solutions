@@ -5,6 +5,7 @@
     recruitops-admin set-member --agency summit --email recruiter@summit.example --role recruiter
     recruitops-admin portal-link --agency summit --candidate-email person@example.com
     recruitops-admin revoke-portal-links --agency summit --candidate-email person@example.com
+    recruitops-admin launch-check --agency summit
 """
 
 from __future__ import annotations
@@ -59,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--email", required=True)
     m.add_argument("--role", required=True, choices=ROLES)
     m.add_argument("--compliance-officer", action="store_true")
+    lc = sub.add_parser("launch-check", help="the roadmap's launch gates for an agency")
+    lc.add_argument("--agency", required=True)
     for name in ("portal-link", "revoke-portal-links"):
         p = sub.add_parser(name)
         p.add_argument("--agency", required=True)
@@ -95,6 +98,14 @@ def main(argv: list[str] | None = None) -> int:
             s.flush()
             audit.record(s, t.id, ACTOR, "membership.set", "membership", row.id, member=email, role=args.role)
             print(f"{email}: {args.role}")
+        elif args.cmd == "launch-check":
+            from recruitops import launch
+
+            report = launch.readiness(s, _tenant(s, args.agency))
+            for g in report["gates"]:
+                print(f"{'PASS' if g['ok'] else 'FAIL'}  {g['gate']:24} {g['detail']}")
+            print(("ready" if report["ready"] else "not ready") + ". " + report["note"])
+            return 0 if report["ready"] else 1
         elif args.cmd == "portal-link":
             t = _tenant(s, args.agency)
             kind, sid = _subject(s, t, args)

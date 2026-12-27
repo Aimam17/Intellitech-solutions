@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 
 from recruitops.config import Settings
-from recruitops.integrations.ats import ATS, FakeGreenhouse, GreenhouseHarvestV3, PortalATS
+from recruitops.integrations.alerts import Alerts
+from recruitops.integrations.ats import ATS, BullhornATS, FakeATS, FakeGreenhouse, GreenhouseHarvestV3, LeverATS, PortalATS
 from recruitops.integrations.billing import Billing, FakeBilling, StripeBilling
 from recruitops.integrations.calendar import CalendarProvider, FakeCalendarProvider
+from recruitops.integrations.embeddings import Embeddings, FakeEmbeddings, VoyageEmbeddings
 from recruitops.integrations.jobboards import FakeJobBoards, JobBoards, LiveJobBoards
 from recruitops.integrations.llm import LLM, ClaudeLLM, FakeLLM, UsageHook
 from recruitops.integrations.mail import FakeMailProvider, MailProvider
@@ -69,10 +71,27 @@ def llm_for(settings: Settings, on_usage: UsageHook | None = None) -> LLM:
     return FakeLLM(on_usage)
 
 
+def _employer_creds(env: str, employer) -> dict:
+    creds = json.loads(os.environ.get(env, "{}")).get(employer.id)
+    if not creds:
+        raise RuntimeError(f"no {employer.ats} credentials stored for employer {employer.id} ({env})")
+    return creds
+
+
 def ats_for(employer, settings: Settings) -> ATS:
+    if employer.ats in ("lever", "bullhorn"):
+        if settings.ats_provider != "live":
+            return FakeATS(employer.ats)
+        if employer.ats == "lever":
+            c = _employer_creds("RECRUITOPS_LEVER_CREDENTIALS", employer)
+            return LeverATS(api_key=c.get("api_key"), bearer=c.get("access_token"), perform_as=c["perform_as"],
+                            api_base=settings.lever_api_base)
+        c = _employer_creds("RECRUITOPS_BULLHORN_CREDENTIALS", employer)
+        return BullhornATS(client_id=c["client_id"], client_secret=c["client_secret"], refresh_token=c["refresh_token"],
+                           token_url=settings.bullhorn_token_url, login_url=settings.bullhorn_login_url)
     if employer.ats != "greenhouse":
         return PortalATS()
-    if settings.ats_provider != "greenhouse":
+    if settings.ats_provider not in ("greenhouse", "live"):
         return FakeGreenhouse()
     creds = json.loads(os.environ.get("RECRUITOPS_GREENHOUSE_CREDENTIALS", "{}")).get(employer.id)
     if not creds:
@@ -99,6 +118,20 @@ def job_boards_for(settings: Settings) -> JobBoards:
     return LiveJobBoards() if settings.job_board_fetch == "live" else FakeJobBoards()
 
 
+def alerts_for(settings: Settings) -> Alerts:
+    return Alerts(settings.teams_webhook_url)
+
+
+def embeddings_for(settings: Settings) -> Embeddings | None:
+    if settings.embedding_provider == "voyage":
+        if not settings.voyage_api_key:
+            raise RuntimeError("RECRUITOPS_VOYAGE_API_KEY is required when embedding_provider=voyage")
+        return VoyageEmbeddings(settings.voyage_api_key, settings.voyage_model)
+    if settings.embedding_provider == "fake":
+        return FakeEmbeddings()
+    return None
+
+
 def store_for(settings: Settings) -> DocumentStore:
     if settings.document_store == "s3":
         from recruitops.storage import S3DocumentStore
@@ -115,5 +148,7 @@ def reset_fakes() -> None:
     _fake_calendar.clear()
     _fake_billing = FakeBilling()
     FakeGreenhouse.submitted = []
+    FakeATS.submitted = []
+    Alerts.sent = []
     FakeVerification._requests = {}
     FakeJobBoards.boards = {}

@@ -40,6 +40,11 @@ class Billing(ABC):
     def subscription_checkout(self, customer_id: str, price_id: str, success_url: str, cancel_url: str,
                               metadata: dict) -> str: ...
 
+    @abstractmethod
+    def usage_item(self, customer_id: str, amount: Decimal, description: str, metadata: dict,
+                   idempotency_key: str) -> str:
+        """A pending invoice item: Stripe adds it to the customer's next subscription invoice."""
+
 
 class FakeBilling(Billing):
     def __init__(self):
@@ -63,7 +68,14 @@ class FakeBilling(Billing):
         return InvoiceResult(inv_id, "open", f"https://invoice.example/{inv_id}")
 
     def subscription_checkout(self, customer_id, price_id, success_url, cancel_url, metadata):
+        self.checkouts = [*getattr(self, "checkouts", []), {"customer": customer_id, "price": price_id, "metadata": metadata}]
         return f"https://checkout.example/{customer_id}/{price_id}"
+
+    def usage_item(self, customer_id, amount, description, metadata, idempotency_key):
+        self.items = getattr(self, "items", {})
+        if idempotency_key not in self.items:
+            self.items[idempotency_key] = {"customer": customer_id, "amount": str(amount), "description": description}
+        return f"ii_fake_{len(self.items)}"
 
 
 def _cents(amount: Decimal) -> int:
@@ -113,6 +125,11 @@ class StripeBilling(Billing):
                                              **self._meta(metadata),
                                              **{f"subscription_data[metadata][{k}]": str(v) for k, v in metadata.items()}})
         return s["url"]
+
+    def usage_item(self, customer_id, amount, description, metadata, idempotency_key):
+        item = self._post("invoiceitems", {"customer": customer_id, "amount": _cents(amount), "currency": "usd",
+                                           "description": description, **self._meta(metadata)}, key=idempotency_key)
+        return item["id"]
 
 
 def verify_webhook(payload: bytes, signature_header: str, secret: str, tolerance: int = 300,

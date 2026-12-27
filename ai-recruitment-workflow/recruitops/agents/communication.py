@@ -23,7 +23,7 @@ from recruitops.models import (
     utcnow,
 )
 
-ENGAGED_STAGES = {"interested", "screening", "assessment", "interview", "submitted", "employer_interview", "offer"}
+ENGAGED_STAGES = {"interested", "screening", "assessment", "interview", "submitted", "employer_interview", "offer", "placed"}
 # Legally required notices: sent even to suppressed addresses, and without the marketing opt-out footer.
 LEGALLY_REQUIRED = {"notice", "adverse_explanation", "fcra_pre_adverse", "fcra_final"}
 
@@ -73,6 +73,8 @@ def queue_message(ctx: AgentContext, *, to: str, subject: str, body: str, purpos
 def action_for(ctx: AgentContext, msg: Message) -> str:
     if msg.purpose == "first_outreach":
         return "message.first_outreach"
+    if msg.purpose == "follow_up":
+        return "message.follow_up"
     if msg.purpose == "pitch":
         return "lead.pitch"
     if msg.purpose == "notice":

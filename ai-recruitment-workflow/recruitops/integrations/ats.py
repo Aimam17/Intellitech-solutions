@@ -111,3 +111,106 @@ class GreenhouseHarvestV3(ATS):
             self._post("attachments", {"application_id": ids["application_id"], "filename": pkg.resume_filename,
                                        "type": "resume", "content": base64.b64encode(pkg.resume_bytes).decode()})
         return ids
+
+
+class FakeATS(ATS):
+    """Stand-in for Lever or Bullhorn in development and tests."""
+
+    submitted: list[dict] = []
+
+    def __init__(self, channel: str):
+        self.channel = channel
+
+    def submit(self, pkg, idempotency_key):
+        for s in FakeATS.submitted:
+            if s["key"] == idempotency_key:
+                return s["ids"]
+        ids = {"candidate_id": f"{self.channel}-{len(FakeATS.submitted) + 1}"}
+        FakeATS.submitted.append({"key": idempotency_key, "ids": ids, "channel": self.channel, "job_ref": pkg.job_ref})
+        return ids
+
+
+class LeverATS(ATS):
+    """Lever: ``POST /opportunities?perform_as=<user>`` with the résumé as ``resumeFile`` (multipart). Lever
+    deduplicates by email (a match adds an opportunity to the existing contact), and one request covers one posting.
+    Credentials: an API key with opportunities write access (Basic auth, key as user) or an OAuth bearer token."""
+
+    channel = "lever"
+
+    def __init__(self, *, api_key: str | None = None, bearer: str | None = None, perform_as: str,
+                 api_base: str = "https://api.lever.co/v1", client: httpx.Client | None = None):
+        if not (api_key or bearer):
+            raise ATSError("Lever needs an API key or an OAuth token")
+        self.perform_as, self.api_base = perform_as, api_base.rstrip("/")
+        auth = (api_key, "") if api_key else None
+        headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
+        self.http = client or httpx.Client(timeout=30, auth=auth, headers=headers)
+
+    def submit(self, pkg, idempotency_key):
+        if not pkg.job_ref:
+            raise ATSError("the requisition has no Lever posting id (Employer ats_config jobs)")
+        data = {"name": f"{pkg.first_name} {pkg.last_name}".strip(), "emails[]": [pkg.email], "origin": "agency",
+                "postings[]": [pkg.job_ref], "sources[]": ["Agency submission"], "tags[]": [f"ref:{idempotency_key}"]}
+        if pkg.phone:
+            data["phones[][value]"] = [pkg.phone]
+        if pkg.title:
+            data["headline"] = pkg.title[:255]
+        files = {"resumeFile": (pkg.resume_filename, pkg.resume_bytes)} if pkg.resume_bytes and pkg.resume_filename else None
+        r = self.http.post(f"{self.api_base}/opportunities", params={"perform_as": self.perform_as}, data=data, files=files)
+        if r.status_code >= 300:
+            raise ATSError(f"Lever opportunities failed ({r.status_code}): {r.text[:300]}")
+        return {"opportunity_id": (r.json().get("data") or {}).get("id")}
+
+
+class BullhornATS(ATS):
+    """Bullhorn REST: OAuth refresh token -> access token -> ``/rest-services/login`` for a BhRestToken and the
+    corporation's restUrl; then ``PUT entity/Candidate`` and ``PUT entity/JobSubmission`` for the JobOrder.
+    The access token lasts minutes, so each submission logs in afresh. Credentials: client id/secret and a
+    refresh token issued to the agency's API user."""
+
+    channel = "bullhorn"
+
+    def __init__(self, *, client_id: str, client_secret: str, refresh_token: str, token_url: str, login_url: str,
+                 client: httpx.Client | None = None):
+        self.client_id, self.client_secret, self.refresh_token = client_id, client_secret, refresh_token
+        self.token_url, self.login_url = token_url, login_url
+        self.http = client or httpx.Client(timeout=30)
+
+    def _session(self) -> tuple[str, str]:
+        r = self.http.post(self.token_url, params={"grant_type": "refresh_token", "refresh_token": self.refresh_token,
+                                                   "client_id": self.client_id, "client_secret": self.client_secret})
+        if r.status_code != 200:
+            raise ATSError(f"Bullhorn token request failed ({r.status_code})")
+        tok = r.json()
+        self.refresh_token = tok.get("refresh_token", self.refresh_token)  # Bullhorn rotates refresh tokens
+        r = self.http.post(self.login_url, params={"version": "2.0", "access_token": tok["access_token"]})
+        if r.status_code != 200:
+            raise ATSError(f"Bullhorn login failed ({r.status_code})")
+        body = r.json()
+        return body["BhRestToken"], body["restUrl"].rstrip("/") + "/"
+
+    def submit(self, pkg, idempotency_key):
+        if not pkg.job_ref or not str(pkg.job_ref).isdigit():
+            raise ATSError("the requisition has no Bullhorn JobOrder id (Employer ats_config jobs)")
+        token, base = self._session()
+        headers = {"BhRestToken": token}
+        cand = {"firstName": pkg.first_name, "lastName": pkg.last_name, "name": f"{pkg.first_name} {pkg.last_name}".strip(),
+                "email": pkg.email, "source": "Agency submission", "description": pkg.summary[:4000]}
+        if pkg.phone:
+            cand["phone"] = pkg.phone
+        r = self.http.put(f"{base}entity/Candidate", json=cand, headers=headers)
+        if r.status_code >= 300:
+            raise ATSError(f"Bullhorn Candidate failed ({r.status_code}): {r.text[:300]}")
+        candidate_id = r.json()["changedEntityId"]
+        r = self.http.put(f"{base}entity/JobSubmission", headers=headers,
+                          json={"candidate": {"id": candidate_id}, "jobOrder": {"id": int(pkg.job_ref)},
+                                "status": "Submitted", "source": "Agency submission",
+                                "dateWebResponse": int(time.time() * 1000)})
+        if r.status_code >= 300:
+            raise ATSError(f"Bullhorn JobSubmission failed ({r.status_code}): {r.text[:300]}")
+        ids = {"candidate_id": candidate_id, "submission_id": r.json()["changedEntityId"]}
+        if pkg.resume_bytes and pkg.resume_filename:
+            self.http.put(f"{base}file/Candidate/{candidate_id}", headers=headers,
+                          json={"externalID": "resume", "fileType": "SAMPLE", "name": pkg.resume_filename,
+                                "fileContent": base64.b64encode(pkg.resume_bytes).decode(), "type": "Resume"})
+        return ids

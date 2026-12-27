@@ -10,7 +10,7 @@ WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY recruitops ./recruitops
 RUN /venv/bin/pip install --upgrade pip setuptools \
- && /venv/bin/pip install ".[claude,google,postgres,aws]" \
+ && /venv/bin/pip install ".[claude,google,postgres,aws,observability]" \
  && /venv/bin/python -m pip uninstall -y setuptools pip
 
 FROM ${PYTHON_IMAGE}

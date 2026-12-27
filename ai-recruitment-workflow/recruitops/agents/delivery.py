@@ -8,11 +8,13 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import func, select
 
 from recruitops import compliance, pipeline, providers
+from recruitops.agents import lifecycle
 from recruitops.agents.base import AgentContext, NotAuthorized, handles
 from recruitops.agents.communication import queue_message, sender_name
 from recruitops.auth import issue_portal_link
 from recruitops.integrations.ats import SubmissionPackage
 from recruitops.models import (
+    AccessReview,
     Application,
     DataRequest,
     Document,
@@ -66,6 +68,8 @@ def send_submission(ctx: AgentContext) -> dict:
         raise NotAuthorized("submission.send", "the candidate has not approved this submission")
     cand = ctx.candidate(app.candidate_id)
     emp = ctx.session.get(Employer, sub.employer_id)
+    if emp.agreement_status != "approved":
+        raise NotAuthorized("submission.send", "the employer's fees and terms have not been approved")
     resume = ctx.session.scalar(select(Document).where(Document.candidate_id == cand.id, Document.kind == "resume",
                                                        Document.scan_status == "clean")
                                 .order_by(Document.created_at.desc()).limit(1))
@@ -213,12 +217,30 @@ def daily(ctx: AgentContext) -> dict:
         ctx.create_task("bias_review", "Impact ratio below threshold: review the screening stage",
                         assignee=officers[0] if officers else None, due=today + timedelta(days=7),
                         detail={"flags": bias_flags})
+    stale = lifecycle.stale_approvals(ctx.session, ctx.tenant_id, ctx.settings.approval_escalation_hours)
     for issue, n in (("dead jobs", dead), ("overdue legal explanations", overdue_explanations),
-                     ("overdue data requests", overdue_requests)):
+                     ("overdue data requests", overdue_requests),
+                     (f"approvals waiting more than {ctx.settings.approval_escalation_hours} hours", stale)):
         if n:
             ctx.create_task("ops", f"{n} {issue}", detail={"date": today.isoformat()})
+    if dead or stale or overdue_explanations or bias_flags:  # escalate to the operators' Teams channel
+        providers.alerts_for(ctx.settings).notify(
+            f"RecruitOps daily check: {ctx.tenant.slug}",
+            f"dead jobs {dead}; approvals waiting >{ctx.settings.approval_escalation_hours}h {stale}; overdue legal "
+            f"explanations {overdue_explanations}; impact-ratio flags {len(bias_flags)}")
+    last_review = ctx.session.scalar(select(func.max(AccessReview.completed_at)).where(AccessReview.tenant_id == ctx.tenant_id))
+    open_review = ctx.session.scalar(select(AccessReview.id).where(AccessReview.tenant_id == ctx.tenant_id,
+                                                                   AccessReview.status == "open"))
+    access_review_due = not open_review and (last_review is None or
+                                             last_review < utcnow() - timedelta(days=ctx.settings.access_review_days))
+    if access_review_due:
+        officers = list(ctx.session.scalars(select(Membership.email).where(Membership.tenant_id == ctx.tenant_id,
+                                                                           Membership.compliance_officer.is_(True))))
+        ctx.create_task("access_review", "Quarterly access review is due: confirm who has access and with which role",
+                        assignee=officers[0] if officers else None, due=today + timedelta(days=14))
     calls = ctx.session.scalar(select(func.count(LlmUsage.id)).where(LlmUsage.tenant_id == ctx.tenant_id,
                                                                      LlmUsage.created_at >= since))
     return {"moves": moves, "llm_calls_24h": calls, "llm_spend_month": str(spend), "dead_jobs": dead,
             "overdue_tasks": overdue_tasks, "overdue_data_requests": overdue_requests,
-            "overdue_explanations": overdue_explanations, "guarantees_ending_14d": guarantees, "bias_flags": bias_flags}
+            "overdue_explanations": overdue_explanations, "guarantees_ending_14d": guarantees, "bias_flags": bias_flags,
+            "stale_approvals": stale, "access_review_due": access_review_due}

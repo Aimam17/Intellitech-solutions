@@ -54,6 +54,14 @@ def problems(settings: Settings) -> list[str]:
         p.append("S3 document storage needs RECRUITOPS_S3_BUCKET and RECRUITOPS_S3_KMS_KEY_ID")
     if not settings.platform_admin_emails:
         p.append("RECRUITOPS_PLATFORM_ADMINS must name at least one administrator")
+    if settings.metrics_token is not None and len(settings.metrics_token) < 24:
+        p.append("RECRUITOPS_METRICS_TOKEN must be at least 24 characters (or unset to turn /metrics off)")
+    if settings.embedding_provider == "fake":
+        p.append("RECRUITOPS_EMBEDDING_PROVIDER must be 'voyage' or 'none' in production")
+    if settings.embedding_provider == "voyage" and not settings.voyage_api_key:
+        p.append("RECRUITOPS_VOYAGE_API_KEY is required for semantic search")
+    if not settings.fee_percent_min <= settings.fee_percent_max:
+        p.append("RECRUITOPS_FEE_PERCENT_MIN must not exceed RECRUITOPS_FEE_PERCENT_MAX")
     placeholders = [f"RECRUITOPS_{name.upper()}" for name, value in settings.model_dump().items()
                     if isinstance(value, str) and value.strip().lower() in ("set-me", "changeme", "change-me")]
     if placeholders:

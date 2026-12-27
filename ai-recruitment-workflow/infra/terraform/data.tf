@@ -21,6 +21,7 @@ resource "aws_security_group" "db" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "db_from_tasks" {
+  description                  = "PostgreSQL from application tasks"
   security_group_id            = aws_security_group.db.id
   referenced_security_group_id = aws_security_group.tasks.id
   ip_protocol                  = "tcp"
@@ -68,13 +69,29 @@ resource "aws_db_instance" "main" {
   enabled_cloudwatch_logs_exports     = ["postgresql"]
   performance_insights_enabled        = true
   performance_insights_kms_key_id     = aws_kms_key.main.arn
-  iam_database_authentication_enabled = false
+  iam_database_authentication_enabled = true # available for operators; the application uses its generated password
+  monitoring_interval                 = 60
+  monitoring_role_arn                 = aws_iam_role.rds_monitoring.arn
+}
+
+resource "aws_iam_role" "rds_monitoring" {
+  name = "${local.name}-rds-monitoring"
+  assume_role_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "monitoring.rds.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "rds_monitoring" {
+  role       = aws_iam_role.rds_monitoring.name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
 # ---------------------------------------------------------------- secrets
 # Values set here are generated (database URL, portal HMAC key). Third-party keys are placeholders: put the real
 # values in with `aws secretsmanager put-secret-value` (docs/deployment.md). Terraform ignores later changes.
 resource "aws_secretsmanager_secret" "app" {
+  #checkov:skip=CKV2_AWS_57:Holds third-party API keys rotated at each provider; see docs/deployment.md (rotation runbook)
   name                    = "${local.name}/app"
   kms_key_id              = aws_kms_key.main.arn
   recovery_window_in_days = 30
@@ -97,8 +114,40 @@ resource "aws_secretsmanager_secret_version" "app" {
   }
 }
 
+resource "random_password" "metrics" {
+  length  = 40
+  special = false
+}
+
+# Optional integrations (Teams alerts, Prometheus scrape token, Voyage embeddings, OpenTelemetry/Langfuse headers,
+# Lever and Bullhorn credentials keyed by employer id). Empty values leave the integration off.
+resource "aws_secretsmanager_secret" "integrations" {
+  #checkov:skip=CKV2_AWS_57:Holds third-party webhook and API keys rotated at each provider
+  name                    = "${local.name}/integrations"
+  kms_key_id              = aws_kms_key.main.arn
+  recovery_window_in_days = 30
+}
+
+resource "aws_secretsmanager_secret_version" "integrations" {
+  secret_id = aws_secretsmanager_secret.integrations.id
+  secret_string = jsonencode({
+    RECRUITOPS_TEAMS_WEBHOOK_URL     = ""
+    RECRUITOPS_METRICS_TOKEN         = random_password.metrics.result
+    RECRUITOPS_VOYAGE_API_KEY        = ""
+    RECRUITOPS_OTEL_EXPORTER_HEADERS = ""
+    RECRUITOPS_LEVER_CREDENTIALS     = "{}"
+    RECRUITOPS_BULLHORN_CREDENTIALS  = "{}"
+  })
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 # ---------------------------------------------------------------- documents
 resource "aws_s3_bucket" "documents" {
+  #checkov:skip=CKV_AWS_18:Object access is recorded by CloudTrail S3 data events and the application audit log
+  #checkov:skip=CKV2_AWS_62:New objects are routed to GuardDuty Malware Protection through EventBridge
+  #checkov:skip=CKV_AWS_144:Candidate documents stay in one region (data residency); versioning and backups cover recovery
   bucket        = "${local.name}-documents-${local.account_id}"
   force_destroy = false
 }

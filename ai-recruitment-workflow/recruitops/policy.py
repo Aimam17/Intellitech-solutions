@@ -50,6 +50,10 @@ _RULES: dict[str, tuple[Mode, str, str]] = {
     "task.create": (Mode.AUTOMATIC, "Internal tasks are automatic.", "none"),
     "notice.ai_use": (Mode.AUTOMATIC, "Legally required AI-use notices are sent from approved templates.", "none"),
     "report.daily": (Mode.AUTOMATIC, "Internal metrics and bias monitoring are automatic.", "none"),
+    "interview.reschedule": (Mode.AUTOMATIC, "Offering new times when a candidate asks to reschedule is routine (limited).", "none"),
+    "followup.checkin": (Mode.AUTOMATIC, "Retention check-ins to a placed candidate use an approved template.", "none"),
+    "billing.report_usage": (Mode.AUTOMATIC, "Contracted per-use prices are reported to the agency's subscription.", "none"),
+    "careerai.feedback": (Mode.AUTOMATIC, "Career advice to a subscriber about their own résumé; never used in recruiting.", "none"),
     # ---- reaching people / changing records: approval
     "message.first_outreach": (Mode.APPROVAL, "First contact with a person is always reviewed.", "recruiter"),
     "message.free_text": (Mode.APPROVAL, "AI-drafted messages are reviewed before they are sent.", "recruiter"),
@@ -61,6 +65,8 @@ _RULES: dict[str, tuple[Mode, str, str]] = {
     "placement.invoice": (Mode.APPROVAL, "Invoices go to the employer after a lead checks the placement terms.", "lead"),
     "placement.refund": (Mode.APPROVAL, "Guarantee refunds and credits need the owner.", "owner"),
     "candidate.import_licensed": (Mode.APPROVAL, "Bulk imports need a check of the licence terms.", "lead"),
+    "employer.agreement": (Mode.APPROVAL, "Placement fees and terms take effect only after the owner approves them.", "owner"),
+    "message.follow_up": (Mode.APPROVAL, "A follow-up to someone who has not replied is reviewed like first contact.", "recruiter"),
     # ---- decisions people make themselves
     "application.advance": (Mode.HUMAN_ONLY, "Moving a candidate forward is a recruiter's decision.", "recruiter"),
     "application.reject": (Mode.HUMAN_ONLY, "Rejecting a candidate is a person's decision, with a job-related reason.", "recruiter"),
@@ -69,6 +75,10 @@ _RULES: dict[str, tuple[Mode, str, str]] = {
     "clearance.verify": (Mode.HUMAN_ONLY, "Clearance is confirmed only through an authorized process by a person.", "lead"),
     "employer.select": (Mode.HUMAN_ONLY, "The employer makes hiring decisions.", "employer"),
     "requisition.approve_criteria": (Mode.HUMAN_ONLY, "Criteria are approved by a person before anyone is evaluated.", "recruiter"),
+    "candidate.merge": (Mode.HUMAN_ONLY, "Possible duplicates are flagged; a person decides whether to merge.", "lead"),
+    "offer.accept": (Mode.HUMAN_ONLY, "Only the candidate accepts or declines an offer.", "candidate"),
+    "agent.control": (Mode.HUMAN_ONLY, "Pausing an agent or changing its budget is the owner's decision.", "owner"),
+    "access.review": (Mode.HUMAN_ONLY, "Access reviews are decided by a compliance officer or the owner.", "lead"),
     # ---- never
     "candidate.rank": (Mode.FORBIDDEN, "No AI score, rank or recommendation is produced for a candidate.", "none"),
     "candidate.infer_protected": (Mode.FORBIDDEN, "Protected characteristics are never inferred.", "none"),

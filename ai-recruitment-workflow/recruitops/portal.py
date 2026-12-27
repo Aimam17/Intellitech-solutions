@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from recruitops import audit, compliance, pipeline
+from recruitops import audit, compliance, pipeline, plans
 from recruitops import queue as q
 from recruitops.auth import PortalSubject, candidate_portal, employer_portal
 from recruitops.config import get_settings
@@ -24,6 +24,7 @@ from recruitops.models import (
     AssessmentAssignment,
     BillingEvent,
     Candidate,
+    CareerSubscription,
     DataRequest,
     DemographicResponse,
     Document,
@@ -111,6 +112,9 @@ async def apply(slug: str, req_id: str, request: Request, first_name: str = Form
                       source="applied", source_detail=f"job page {r.id}")
         s.add(c)
         s.flush()
+        from recruitops import candidates
+
+        candidates.flag_duplicates(s, c, f"candidate:{c.id}")
     elif c.anonymized_at:
         raise HTTPException(409, "please contact the agency")
     compliance.record_consent(s, c, "processing", True, "portal", f"candidate:{c.id}")
@@ -148,13 +152,15 @@ def candidate_me(p: PortalSubject = Depends(candidate_portal), s: Session = Depe
                         "instructions": s.get(Assessment, x.assessment_id).instructions,
                         "status": x.status, "due_at": x.due_at, "accommodation": x.accommodation}
                        for x in s.scalars(select(AssessmentAssignment).where(AssessmentAssignment.application_id == a.id))]
-        interviews = [{"id": i.id, "kind": i.kind, "status": i.status, "slots": i.proposed_slots, "start_at": i.start_at}
+        interviews = [{"id": i.id, "kind": i.kind, "status": i.status, "slots": i.proposed_slots, "start_at": i.start_at,
+                       "can_reschedule": i.reschedule_count < get_settings().interview_max_reschedules}
                       for i in s.scalars(select(Interview).where(Interview.application_id == a.id,
                                                                  Interview.status.in_(["proposed", "scheduled"])))]
         disclosed = a.stage in ("submitted", "employer_interview", "offer", "placed") or (sub and sub.status == "awaiting_candidate")
         apps.append({"id": a.id, "role": r.title, "employer": emp.name if disclosed else "Confidential client",
                      "status": CANDIDATE_STAGE_LABELS.get(a.stage, a.stage), "review_mode": a.review_mode,
-                     "submission": ({"id": sub.id, "status": sub.status, "summary": sub.summary, "employer": emp.name}
+                     "submission": ({"id": sub.id, "status": sub.status, "summary": sub.summary, "employer": emp.name,
+                                     "offer": sub.offer or None, "candidate_decision": sub.candidate_decision}
                                     if sub else None),
                      "assessments": assignments, "interviews": interviews})
     consents = {k: compliance.has_consent(s, c.id, k)
@@ -169,10 +175,18 @@ def candidate_me(p: PortalSubject = Depends(candidate_portal), s: Session = Depe
             "applications": apps, "consents": consents,
             "consent_texts": {k: compliance.consent_text(k, agency=_agency(s, c.tenant_id)["name"])[1]
                               for k in ("processing", "talent_pool", "ai_assisted_review", "verification", "background_check")},
-            "self_id_on_file": s.scalar(select(DemographicResponse.id).where(DemographicResponse.candidate_id == c.id)) is not None}
+            "self_id_on_file": s.scalar(select(DemographicResponse.id).where(DemographicResponse.candidate_id == c.id)) is not None,
+            "preferences": c.preferences or {}, **_extras().candidate_extras(s, c.id),
+            "career_available": _extras()._career_enabled(s, c.tenant_id)}
 
 
 PROVIDED_TO_CANDIDATE = ("consumer_report", "rights_summary")
+
+
+def _extras():
+    from recruitops import portal_ext  # imported late: portal_ext builds on the staff API module
+
+    return portal_ext
 
 
 @portal_router.get("/candidate/documents/{doc_id}")
@@ -408,13 +422,14 @@ def employer_me(p: PortalSubject = Depends(employer_portal), s: Session = Depend
                     "has_resume": s.scalar(select(Document.id).where(Document.candidate_id == c.id, Document.kind == "resume",
                                                                      Document.scan_status == "clean")) is not None})
     return {"agency": _agency(s, p.tenant_id), "employer": emp.name, "contact": p.contact.name, "submissions": out,
-            "can_decide": p.contact.can_decide}
+            "can_decide": p.contact.can_decide, **_extras().employer_extras(s, p.tenant_id, emp.id)}
 
 
 class EmployerDecisionIn(BaseModel):
     decision: str = Field(pattern="^(interview|offer|decline)$")
     note: str = Field(min_length=3, max_length=2000)
-    base_salary: float | None = None
+    base_salary: float | None = Field(default=None, gt=0)
+    start_date: date | None = None
 
 
 @portal_router.post("/employer/submissions/{sub_id}/decision")
@@ -426,6 +441,8 @@ def employer_decision(sub_id: str, body: EmployerDecisionIn, p: PortalSubject = 
     if sub is None or sub.tenant_id != p.tenant_id or sub.employer_id != p.contact.employer_id:
         raise HTTPException(404, "not found")
     a = s.get(Application, sub.application_id)
+    if body.decision == "offer" and not (body.base_salary and body.start_date):
+        raise HTTPException(422, "an offer needs the base salary and start date, so the candidate can decide")
     stage = {"interview": "employer_interview", "offer": "offer", "decline": "rejected"}[body.decision]
     try:
         pipeline.move(s, a, stage, p.actor, get_settings(), reason="employer_declined" if stage == "rejected" else None,
@@ -435,6 +452,17 @@ def employer_decision(sub_id: str, body: EmployerDecisionIn, p: PortalSubject = 
     sub.status = {"employer_interview": "employer_interview", "offer": "offer", "rejected": "declined"}[stage]
     sub.employer_feedback = [*sub.employer_feedback, {"by": p.contact.email, "decision": body.decision, "note": body.note,
                                                       "at": utcnow().isoformat()}]
+    if body.decision == "offer":
+        sub.offer = {"base_salary": body.base_salary, "start_date": body.start_date.isoformat(), "by": p.contact.email,
+                     "at": utcnow().isoformat()}
+        sub.candidate_decision = sub.candidate_decided_at = None
+        r = s.get(Requisition, a.requisition_id)
+        q.enqueue(s, tenant_id=a.tenant_id, type="communication.template", bot="communication", candidate_id=a.candidate_id,
+                  idempotency_key=f"offer-notice:{sub.id}:{sub.offer['at']}",
+                  payload={"candidate_id": a.candidate_id, "template": "offer_received", "with_portal_link": True,
+                           "values": {"role": r.title, "employer": s.get(Employer, sub.employer_id).name,
+                                      "salary": f"${body.base_salary:,.0f}", "start": body.start_date.strftime("%d %B %Y")},
+                           "key": f"offer-notice:{sub.id}"})
     return {"status": sub.status}
 
 
@@ -477,6 +505,19 @@ async def stripe_webhook(request: Request, s: Session = Depends(get_session)) ->
             pl.invoice_status = {"invoice.paid": "paid", "invoice.payment_failed": "payment_failed",
                                  "invoice.voided": "void"}[event["type"]]
             effect = {"placement": pl.id, "invoice_status": pl.invoice_status}
+    elif event["type"].startswith("customer.subscription.") and meta.get("career_subscription_id"):
+        sub = s.get(CareerSubscription, meta["career_subscription_id"])
+        if sub and sub.tenant_id == tenant_id:
+            sub.stripe_subscription_id = obj.get("id")
+            sub.status = "canceled" if event["type"].endswith("deleted") else (
+                "active" if obj.get("status") in ("active", "trialing") else obj.get("status", sub.status))
+            effect = {"career_subscription": sub.id, "status": sub.status}
+    elif event["type"].startswith("customer.subscription.") and meta.get("addon") in plans.ADDONS and tenant_id:
+        t = s.get(Tenant, tenant_id)
+        if t:
+            on = not event["type"].endswith("deleted") and obj.get("status") in ("active", "trialing")
+            t.addons = sorted((set(t.addons or []) | {meta["addon"]}) if on else (set(t.addons or []) - {meta["addon"]}))
+            effect = {"tenant": t.id, "addon": meta["addon"], "active": on}
     elif event["type"].startswith("customer.subscription.") and tenant_id:
         t = s.get(Tenant, tenant_id)
         if t:

@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     calendar_provider: str = "fake"  # fake | google
     google_token_file: str = "./data/google_token_{tenant}.json"
     fake_state_dir: str = "./data/fake"
-    ats_provider: str = "portal"  # portal | greenhouse (per employer: Employer.ats)
+    ats_provider: str = "portal"  # portal (fakes for external ATSs) | live (call Greenhouse/Lever/Bullhorn); per employer: Employer.ats
     greenhouse_token_url: str = "https://auth.greenhouse.io/token"
     greenhouse_api_base: str = "https://harvest.greenhouse.io/v3"
     billing_provider: str = "fake"  # fake | stripe
@@ -47,6 +47,25 @@ class Settings(BaseSettings):
     verification_provider: str = "fake"  # fake | manual
     job_board_fetch: str = "fake"  # fake | live (public Greenhouse/Lever job-board APIs)
 
+    # Lever and Bullhorn credentials arrive as JSON secrets keyed by employer id (RECRUITOPS_LEVER_CREDENTIALS,
+    # RECRUITOPS_BULLHORN_CREDENTIALS); these are the endpoints.
+    lever_api_base: str = "https://api.lever.co/v1"
+    bullhorn_token_url: str = "https://auth.bullhornstaffing.com/oauth/token"
+    bullhorn_login_url: str = "https://rest.bullhornstaffing.com/rest-services/login"
+    # Semantic talent-pool search (pgvector). "none" keeps keyword search only.
+    embedding_provider: str = "none"  # none | fake | voyage
+    voyage_api_key: str | None = None
+    voyage_model: str = "voyage-4"
+    semantic_min_similarity: float = 0.55
+
+    # ---- operations ----------------------------------------------------------------------------
+    teams_webhook_url: str | None = None  # Teams Workflows webhook for operator alerts (Secrets Manager)
+    approval_escalation_hours: int = 24  # pending approvals older than this are escalated
+    metrics_token: str | None = None  # bearer token for /metrics (Prometheus); unset = /metrics is off
+    otel_exporter_endpoint: str | None = None  # OTLP/HTTP traces, e.g. https://us.cloud.langfuse.com/api/public/otel
+    otel_exporter_headers: str | None = None  # "Authorization=Basic …" (Langfuse keys), from Secrets Manager
+    service_name: str = "recruitops"
+
     # ---- documents -----------------------------------------------------------------------------
     document_store: str = "local"  # local | s3
     document_store_path: str = "./data/documents"
@@ -54,6 +73,7 @@ class Settings(BaseSettings):
     s3_kms_key_id: str | None = None
     # basic (development), clamav (clamd), guardduty (S3 objects tagged by GuardDuty Malware Protection)
     malware_scanner: str = "basic"
+    document_parser: str = "pypdf"  # pypdf | docling (optional extra; better tables and layouts)
     clamav_host: str = "clamav"
     clamav_port: int = 3310
     max_upload_mb: int = 15
@@ -68,6 +88,12 @@ class Settings(BaseSettings):
     adverse_explanation_days: int = 30  # Colorado SB 26-189: explanation within 30 days of an adverse outcome
     fcra_pre_adverse_wait_business_days: int = 5
     impact_ratio_alert_threshold: float = 0.8  # four-fifths rule of thumb for monitoring alerts
+    fee_percent_min: float = 12.0  # direct-hire fee range an agreement may use (percent of base salary)
+    fee_percent_max: float = 20.0
+    outreach_follow_up_days: int = 5  # one follow-up after a first contact with no reply (still reviewed)
+    interview_max_reschedules: int = 2  # candidate self-service; after this a coordinator takes over
+    access_review_days: int = 90
+    careerai_enabled: bool = False  # candidate subscriptions: off until counsel has reviewed (docs/commercial.md)
     candidate_retention_days: int = 730  # inactive candidates are anonymized after this
     record_retention_years: int = 4  # California ADS records: 4 years; Colorado: 3
 

@@ -10,15 +10,19 @@ import socket
 import time
 from pathlib import Path
 
+from sqlalchemy import select
+
 from recruitops import (
     agents,  # noqa: F401  (registers handlers)
     audit,
+    providers,
+    telemetry,
 )
 from recruitops import queue as q
 from recruitops.agents.base import REGISTRY, AgentContext, NotAuthorized
 from recruitops.config import get_settings
 from recruitops.db import init_db, session_scope
-from recruitops.models import Job
+from recruitops.models import Job, JobStatus, Tenant
 
 log = logging.getLogger("recruitops.worker")
 WORKER_ID = f"{socket.gethostname()}:{os.getpid()}"
@@ -41,15 +45,15 @@ def run_one(tenant_id: str | None = None) -> str | None:
         job_id = job.id
 
     settings = get_settings()
-    with session_scope() as session:
+    timer = telemetry.Timer()
+    alert = None
+    with session_scope() as session, telemetry.span(f"job.{job_type_of(session, job_id)}") as sp:
         job = session.get(Job, job_id)
         spec = REGISTRY.get(job.type)
-        if spec is None:
-            q.mark_failed(session, job, LookupError(f"no handler for {job.type}"), permanent=True)
-            return job_id
-
         savepoint = session.begin_nested()  # handler writes commit or roll back as one unit
         try:
+            if spec is None:
+                raise q.PermanentError(f"no handler for {job.type}")
             result = spec.fn(AgentContext(session, settings, job))
         except q.Reschedule as r:
             if r.keep_changes:
@@ -72,7 +76,23 @@ def run_one(tenant_id: str | None = None) -> str | None:
         else:
             savepoint.commit()
             q.mark_succeeded(session, job, result)
+        outcome = getattr(job.status, "value", str(job.status))
+        telemetry.job_finished(job.bot, job.type, outcome, timer.seconds)
+        if sp is not None:
+            sp.set_attribute("recruitops.agent", job.bot)
+            sp.set_attribute("recruitops.outcome", outcome)
+        if job.status == JobStatus.dead:  # escalate: a person must look at it (replay from the Jobs tab)
+            tenant = session.get(Tenant, job.tenant_id)
+            alert = (f"Job dead-lettered: {job.type}",
+                     f"agency {tenant.slug if tenant else job.tenant_id}; agent {job.bot}; job {job.id}; attempts "
+                     f"{job.attempts}; error {(job.last_error or '').split(':', 1)[0][:120]}")
+    if alert:
+        providers.alerts_for(settings).notify(*alert, severity="error")
     return job_id
+
+
+def job_type_of(session, job_id: str) -> str:
+    return session.scalar(select(Job.type).where(Job.id == job_id)) or "unknown"
 
 
 def run_until_idle(tenant_id: str | None = None, max_jobs: int = 1000) -> int:
@@ -93,6 +113,7 @@ def main() -> None:
     setup_logging()
     settings = get_settings()
     checks.enforce(settings)
+    telemetry.setup_tracing(settings)
     if settings.is_production:
         checks.require_migrated()
     else:

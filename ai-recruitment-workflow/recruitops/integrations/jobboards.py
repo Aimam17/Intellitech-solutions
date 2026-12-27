@@ -12,11 +12,14 @@ from dataclasses import dataclass
 
 import httpx
 
-FOCUS_KEYWORDS = {
+FOCUS_KEYWORDS = {  # checked in order: a cleared DevOps role counts as government contracting
+    "govcon": ["clearance", "cleared", "ts/sci", "top secret", "secret clearance", "public trust", "federal",
+               "dod ", "govcon", "polygraph"],
     "cloud_devops": ["devops", "sre", "site reliability", "platform engineer", "cloud engineer", "infrastructure",
                      "kubernetes", "terraform", "aws", "azure", "gcp"],
     "security": ["security", "devsecops", "iam", "soc", "fedramp", "grc", "appsec"],
-    "data_ml": ["data engineer", "machine learning", "ml engineer", "ai engineer", "analytics engineer"],
+    "data_ml": ["data engineer", "machine learning", "ml engineer", "ai engineer", "analytics engineer", "llm",
+                "mlops", "applied scientist"],
     "software": ["software engineer", "backend", "full stack", "golang", "python engineer"],
 }
 

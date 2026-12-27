@@ -30,8 +30,33 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from recruitops.db import Base
+
+EMBEDDING_DIM = 1024
+
+try:  # registers the "vector" type for reflection, so migration checks recognize pgvector columns
+    import pgvector.sqlalchemy  # noqa: F401
+except ImportError:  # SQLite-only installs (tests, local development) do not need it
+    pass
+
+
+class EmbeddingVector(TypeDecorator):
+    """pgvector ``vector(1024)`` on PostgreSQL; JSON elsewhere (SQLite in tests and local development)."""
+
+    impl = JSON
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            from pgvector.sqlalchemy import Vector
+
+            return dialect.type_descriptor(Vector(EMBEDDING_DIM))
+        return dialect.type_descriptor(JSON())
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else [float(x) for x in value]
 
 
 def _id() -> str:
@@ -73,6 +98,9 @@ class Tenant(Base):
     branding: Mapped[dict] = mapped_column(JSON, default=dict)
     # Published AI-use statement shown in notices and on the candidate portal (versioned in compliance.py).
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Set by the platform operator only (recruitops/plans.py): add-on products and per-use prices.
+    addons: Mapped[list] = mapped_column(JSON, default=list)  # e.g. ["govtalent"]
+    unit_prices: Mapped[dict] = mapped_column(JSON, default=dict)  # {"talentverify": "75", "talentassess": "99"}
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -90,6 +118,23 @@ class Membership(Base):
     commission_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal(0))
     created_by: Mapped[str] = mapped_column(String(320))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)  # for access reviews
+
+
+class AgentControl(Base):
+    """Per-agency switches for one of the nine agents (recruitops/workforce.py): pause it, or cap its monthly AI
+    spend. A paused agent's jobs wait in the queue; nothing is lost or skipped."""
+
+    __tablename__ = "agent_controls"
+    __table_args__ = (UniqueConstraint("tenant_id", "agent", name="uq_agent_control"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    agent: Mapped[str] = mapped_column(String(40))
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    monthly_budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    reason: Mapped[str | None] = mapped_column(String(300))
+    updated_by: Mapped[str] = mapped_column(String(320))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
 class Job(Base):
@@ -210,6 +255,10 @@ class Employer(Base):
     # Recruitment agreement terms (employer-paid direct hire)
     agreement_ref: Mapped[str | None] = mapped_column(String(120))
     agreement_signed_on: Mapped[date | None] = mapped_column(Date)
+    # Fees and terms take effect only after an owner approves them (lifecycle step 2).
+    agreement_status: Mapped[str] = mapped_column(String(20), default="none")  # none, proposed, approved
+    agreement_approved_by: Mapped[str | None] = mapped_column(String(320))
+    agreement_approved_at: Mapped[datetime | None] = mapped_column(DateTime)
     fee_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("15.00"))
     guarantee_days: Mapped[int] = mapped_column(Integer, default=90)
     payment_terms_days: Mapped[int] = mapped_column(Integer, default=30)
@@ -248,6 +297,9 @@ class Lead(Base):
     location: Mapped[str | None] = mapped_column(String(200))
     focus_area: Mapped[str | None] = mapped_column(String(60))  # cloud_devops, security, data, ...
     brief: Mapped[str | None] = mapped_column(Text)  # AI-prepared, for the founder's sales call
+    # Prospect priority from documented hiring signals (agents/discovery.py SIGNALS). Ranks companies, never people.
+    priority_score: Mapped[int] = mapped_column(Integer, default=0)
+    signals: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(20), default="new")  # new, researching, contacted, qualified, dropped
     employer_id: Mapped[str | None] = mapped_column(ForeignKey("employers.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -280,6 +332,8 @@ class Requisition(Base):
     interview_guide: Mapped[dict] = mapped_column(JSON, default=dict)  # structured questions, same for every candidate
     fee_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # overrides the employer agreement
     owner: Mapped[str | None] = mapped_column(String(320))  # recruiter responsible
+    source: Mapped[str] = mapped_column(String(30), default="recruiter")  # recruiter, employer_portal
+    submitted_by_contact_id: Mapped[str | None] = mapped_column(ForeignKey("employer_contacts.id"))
     opened_at: Mapped[datetime | None] = mapped_column(DateTime)
     filled_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -324,6 +378,10 @@ class Candidate(Base):
     clearance_verified: Mapped[str | None] = mapped_column(String(40))  # set only by a person after authorized verification
     clearance_verified_by: Mapped[str | None] = mapped_column(String(320))
     clearance_verified_on: Mapped[date | None] = mapped_column(Date)
+    # What the candidate wants: {"roles", "locations", "work_modes", "min_base_salary", "relocate", "contact_channel",
+    # "notes"}. Shown to recruiters next to sourcing matches; never sent to a model.
+    preferences: Mapped[dict] = mapped_column(JSON, default=dict)
+    merged_into_id: Mapped[str | None] = mapped_column(String(32))  # set when a person merged a duplicate record
     last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     anonymized_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -566,6 +624,7 @@ class Interview(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer, default=45)
     calendar_event_id: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), default="proposed")  # proposed, scheduled, completed, cancelled
+    reschedule_count: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[list] = mapped_column(JSON, default=list)  # [{"by", "question_id", "note", "at"}] written by people
     summary: Mapped[str | None] = mapped_column(Text)  # AI summary of the interviewers' own notes
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -589,6 +648,10 @@ class Submission(Base):
     external_ids: Mapped[dict] = mapped_column(JSON, default=dict)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime)
     employer_feedback: Mapped[list] = mapped_column(JSON, default=list)
+    # Lifecycle step 10: the employer's offer terms and the candidate's own answer to them.
+    offer: Mapped[dict] = mapped_column(JSON, default=dict)  # {"base_salary", "start_date", "by", "at"}
+    candidate_decision: Mapped[str | None] = mapped_column(String(20))  # accepted, declined
+    candidate_decided_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -706,3 +769,119 @@ class DataRequest(Base):
     resolution: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+# ---------------------------------------------------------------------------------------------- follow-up
+class FollowUp(Base):
+    """Lifecycle step 12: retention check-ins after a placement starts (day 30, 60, 90) and at the end of the
+    guarantee. Each milestone runs once per placement."""
+
+    __tablename__ = "follow_ups"
+    __table_args__ = (UniqueConstraint("placement_id", "milestone", name="uq_follow_up"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    placement_id: Mapped[str] = mapped_column(ForeignKey("placements.id"), index=True)
+    milestone: Mapped[str] = mapped_column(String(20))  # day30, day60, day90, guarantee_end
+    due_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="sent")  # sent, completed
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SatisfactionResponse(Base):
+    """A 1-5 rating and comment from the placed candidate or the employer, given in their portal."""
+
+    __tablename__ = "satisfaction_responses"
+    __table_args__ = (UniqueConstraint("placement_id", "respondent", "milestone", name="uq_satisfaction"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    placement_id: Mapped[str] = mapped_column(ForeignKey("placements.id"), index=True)
+    respondent: Mapped[str] = mapped_column(String(20))  # candidate, employer
+    milestone: Mapped[str] = mapped_column(String(20))
+    score: Mapped[int] = mapped_column(Integer)
+    still_employed: Mapped[bool | None] = mapped_column(Boolean)
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- commercial
+class UsageRecord(Base):
+    """Metered products (TalentVerify per verification, TalentAssess per assessment). One row per billable unit,
+    keyed by what it measures, so a retried job never bills twice."""
+
+    __tablename__ = "usage_records"
+    __table_args__ = (UniqueConstraint("tenant_id", "product", "ref_id", name="uq_usage"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    product: Mapped[str] = mapped_column(String(30))  # talentverify, talentassess
+    ref_type: Mapped[str] = mapped_column(String(30))
+    ref_id: Mapped[str] = mapped_column(String(64))
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    period: Mapped[str] = mapped_column(String(7), index=True)  # YYYY-MM
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime)
+    external_id: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CareerSubscription(Base):
+    """CareerAI: a candidate's own subscription to career tools. Kept apart from recruiting on purpose: recruiters
+    never see it, and it never changes how an application is handled."""
+
+    __tablename__ = "career_subscriptions"
+    __table_args__ = (UniqueConstraint("candidate_id", name="uq_career_candidate"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"))
+    tier: Mapped[str] = mapped_column(String(20))  # basic, plus, pro
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, active, canceled
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(80))
+    feedback: Mapped[list] = mapped_column(JSON, default=list)  # [{"at", "suggestions": [{"area", "suggestion"}]}]
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class Expense(Base):
+    """Operating costs entered by the admin/finance portal (model spend is added automatically from LlmUsage)."""
+
+    __tablename__ = "expenses"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    spent_on: Mapped[date] = mapped_column(Date, index=True)
+    category: Mapped[str] = mapped_column(String(30))
+    vendor: Mapped[str] = mapped_column(String(200))
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    recurring: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+    recorded_by: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- access reviews
+class AccessReview(Base):
+    """Periodic review of who has access and with which role. Each member gets a keep/change/revoke decision."""
+
+    __tablename__ = "access_reviews"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open, completed
+    items: Mapped[list] = mapped_column(JSON, default=list)  # snapshot: [{"email", "role", "compliance_officer", "last_seen_at"}]
+    decisions: Mapped[list] = mapped_column(JSON, default=list)  # [{"email", "decision", "new_role", "note"}]
+    started_by: Mapped[str] = mapped_column(String(320))
+    due_on: Mapped[date] = mapped_column(Date)
+    completed_by: Mapped[str | None] = mapped_column(String(320))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+# ---------------------------------------------------------------------------------------------- semantic search
+class CandidateEmbedding(Base):
+    """Vector of a candidate's redacted skills summary (pgvector on PostgreSQL). Used only to find candidates whose
+    stated skills relate to an approved criterion; results are listed in neutral order, never by similarity."""
+
+    __tablename__ = "candidate_embeddings"
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    model: Mapped[str] = mapped_column(String(60))
+    text_hash: Mapped[str] = mapped_column(String(64))
+    embedding: Mapped[list] = mapped_column(EmbeddingVector())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

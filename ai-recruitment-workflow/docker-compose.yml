@@ -20,7 +20,7 @@ x-app: &app
 
 services:
   db:
-    image: postgres:16.6-bookworm
+    image: pgvector/pgvector:0.8.7-pg16-bookworm  # PostgreSQL 16 with pgvector (semantic search)
     environment:
       POSTGRES_USER: recruitops
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

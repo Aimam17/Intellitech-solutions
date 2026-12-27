@@ -80,6 +80,10 @@ def install(app: FastAPI) -> None:
         if settings.is_production:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         response.headers["X-Request-ID"] = rid
+        route = getattr(request.scope.get("route"), "path", "unmatched")  # template, never the raw URL
+        from recruitops import telemetry
+
+        telemetry.http_observed(request.method, route, response.status_code, time.perf_counter() - start)
         principal = getattr(request.state, "principal", None)
         # Paths and ids only: no query strings (they can hold candidate ids) and no bodies.
         log.info("request", extra={"request_id": rid, "method": request.method, "path": request.url.path,

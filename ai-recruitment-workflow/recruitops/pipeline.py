@@ -61,6 +61,13 @@ REJECTION_REASONS = {
 }
 
 
+STATUS_UPDATES = {
+    "submitted": "With your approval, we have presented your application to the employer. We will let you know as "
+                 "soon as they respond.",
+    "employer_interview": "Good news: the employer would like to interview you. We will be in touch about times.",
+}
+
+
 class PipelineError(Exception):
     pass
 
@@ -119,6 +126,11 @@ def _after_move(session: Session, app: Application, req: Requisition, to_stage: 
         job("assessment.assign", "assessment", f"assess:{app.id}")
     elif to_stage == "interview":
         job("interview.propose", "interview", f"interview:{app.id}:technical", kind="technical")
+    elif to_stage in STATUS_UPDATES:  # keep the candidate informed (communication agent, approved template)
+        q.enqueue(session, tenant_id=app.tenant_id, type="communication.template", bot="communication",
+                  idempotency_key=f"status:{app.id}:{to_stage}", candidate_id=app.candidate_id,
+                  payload={"candidate_id": app.candidate_id, "template": "status_update", "key": f"status-msg:{app.id}:{to_stage}",
+                           "values": {"role": req.title, "text": STATUS_UPDATES[to_stage]}})
     elif to_stage == "placed":
         req.status = "filled"
         req.filled_at = utcnow()

@@ -47,9 +47,33 @@ Secrets Manager (app secret) ─▶ ECS secrets      CloudWatch logs + alarms �
    * Create the agency with `POST /tenants`. Alternatively, run `recruitops-admin create-agency` as a one-off ECS task using the migrate task definition with a command override.
    * Add members on the dashboard; owners manage roles.
 
+## Options added for the workflow overview
+
+| Variable | Default | What it does |
+|---|---|---|
+| `auth_provider` | `oidc` | `cognito` creates a user pool (MFA required, admin-created users only) and signs staff in through it; `terraform output cognito_user_pool_id` |
+| `enable_cloudfront` | `false` | CloudFront in front of the ALB. Set `origin_domain_name` (resolves to the ALB, covered by `certificate_arn`) and `cloudfront_certificate_arn` (us-east-1). The ALB then accepts only CloudFront's addresses, and WAF blocks requests without the distribution's secret header. Point `domain_name` at `terraform output cloudfront_domain_name`. |
+| `scheduler_mode` | `eventbridge` | EventBridge Scheduler runs `recruitops-scheduler --once` every 5 minutes (the scheduler service stays at 0 tasks); `service` keeps an always-on scheduler |
+| `enable_managed_prometheus` | `false` | Amazon Managed Prometheus workspace and an ADOT sidecar in API tasks; import `deploy/grafana/recruitops.json` into Grafana |
+| `otel_exporter_endpoint` | empty | OTLP/HTTP traces, e.g. Langfuse `https://us.cloud.langfuse.com/api/public/otel`; put `Authorization=Basic <base64 public:secret>` in `RECRUITOPS_OTEL_EXPORTER_HEADERS` |
+| `embedding_provider` | `none` | `voyage` turns on semantic talent-pool search; put `RECRUITOPS_VOYAGE_API_KEY` in the integrations secret |
+
+**Integrations secret** (`terraform output integrations_secret_arn`): `RECRUITOPS_TEAMS_WEBHOOK_URL` (a Teams
+Workflows webhook for operator alerts), `RECRUITOPS_METRICS_TOKEN` (generated), `RECRUITOPS_VOYAGE_API_KEY`,
+`RECRUITOPS_OTEL_EXPORTER_HEADERS`, `RECRUITOPS_LEVER_CREDENTIALS` (`{"<employer id>": {"api_key": "…", "perform_as": "<user id>"}}`)
+and `RECRUITOPS_BULLHORN_CREDENTIALS` (`{"<employer id>": {"client_id": "…", "client_secret": "…", "refresh_token": "…"}}`).
+Empty values leave an integration off. Stripe prices for add-ons and CareerAI go in `RECRUITOPS_STRIPE_PRICES`
+(`govtalent_team`, `govtalent_program`, `govtalent_enterprise`, `careerai_basic`, `careerai_plus`, `careerai_pro`).
+
+**Upgrading an existing environment** (migration `0002`):
+
+* The migration runs `CREATE EXTENSION IF NOT EXISTS vector`. RDS PostgreSQL 16 supports pgvector, and the migration runs as the master user.
+* Existing employers keep their recorded fee and terms, with agreement status `none`. Have a lead propose each active employer's terms (Dashboard → Employers → Propose terms) and the owner approve them **before** the next submission or placement; both are refused until then.
+* Placements now need the candidate's acceptance of the offer, recorded in the portal or by a recruiter with evidence (`POST /submissions/{id}/candidate-decision`).
+
 ## Releases
 
-* Every push to `main` runs CI: tests on SQLite and PostgreSQL, migration up/down/check, the demo, image build and Trivy scan, a read-only non-root container check, the compose stack with ClamAV, shellcheck, and Terraform fmt/validate.
+* Every push to `main` runs CI: tests on SQLite and PostgreSQL (with pgvector), migration up/down/check, the demo, image build and Trivy scan, a read-only non-root container check, the compose stack with ClamAV, shellcheck, and Terraform fmt/validate plus Checkov.
 * Deploys are manual (`workflow_dispatch`) and need an environment approval and a green CI run for the exact commit.
 * A failed migration stops the release before any service changes.
 * Each ECS deployment circuit breaker rolls back automatically if new tasks fail health checks.
@@ -65,6 +89,10 @@ Secrets Manager (app secret) ─▶ ECS secrets      CloudWatch logs + alarms �
 | Portal link problems | `recruitops-admin portal-link` / `revoke-portal-links` (one-off task) |
 | Restore | RDS point-in-time restore (35 days); S3 versioning |
 | Scale | `api_count`/`api_max_count`/`worker_count` in Terraform; workers lease jobs with `SKIP LOCKED`, so adding workers is safe |
+| Agents | Dashboard → Command center: live state, pause/resume and monthly AI caps per agent (owner) |
+| Escalation | Teams: dead-lettered jobs at once; the daily report flags approvals waiting over 24 h, overdue legal explanations and fairness flags |
+| Launch gates | `recruitops-admin launch-check --agency <slug>` or `GET /tenants/{id}/launch-readiness` ([roadmap.md](roadmap.md)) |
+| Access reviews | Every 90 days (a task is raised): Dashboard → Compliance → Access review |
 
 ## Security notes
 

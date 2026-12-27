@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from recruitops import compliance
+from recruitops import compliance, plans
 from recruitops.agents.base import AgentContext, NotAuthorized, handles
 from recruitops.models import (
     Application,
@@ -40,8 +40,11 @@ def assign(ctx: AgentContext) -> dict:
         if exists:
             continue
         due = utcnow() + timedelta(days=7)
-        ctx.session.add(AssessmentAssignment(tenant_id=ctx.tenant_id, application_id=app.id, assessment_id=a.id,
-                                             assessment_version=a.version, due_at=due))
+        asg = AssessmentAssignment(tenant_id=ctx.tenant_id, application_id=app.id, assessment_id=a.id,
+                                   assessment_version=a.version, due_at=due)
+        ctx.session.add(asg)
+        ctx.session.flush()
+        plans.meter(ctx.session, ctx.tenant, "talentassess", "assessment_assignment", asg.id)
         created.append(a)
     if not created:
         return {"assigned": 0}
@@ -97,6 +100,7 @@ def verify(ctx: AgentContext) -> dict:
     if res.status == "pending":
         raise Reschedule(3600, "verification pending", keep_changes=True)
     v.status, v.result, v.discrepancies = res.status, res.reported, res.discrepancies
+    plans.meter(ctx.session, ctx.tenant, "talentverify", "verification", v.id)
     if res.status in ("discrepancy", "unable_to_verify"):
         # Never an automatic rejection: a person investigates and the candidate can explain.
         ctx.create_task("verification_review", f"{v.kind} check: {res.status.replace('_', ' ')} — review and ask the "

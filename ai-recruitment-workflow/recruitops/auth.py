@@ -166,6 +166,9 @@ def member(minimum: str):
     def dep(tenant_id: str, principal: Principal = Depends(current_principal),
             s: Session = Depends(get_session)) -> Principal:
         check_role(s, tenant_id, principal, minimum)
+        m = membership(s, tenant_id, principal)
+        if m is not None and (m.last_seen_at is None or m.last_seen_at < utcnow() - timedelta(minutes=15)):
+            m.last_seen_at = utcnow()  # for access reviews (who still uses their access)
         return principal
 
     return dep

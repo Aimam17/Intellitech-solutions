@@ -135,8 +135,19 @@ def validate_upload(filename: str, mime_type: str, data: bytes) -> str:
     return ext
 
 
-def extract_text(ext: str, data: bytes) -> str | None:
-    """Text from a born-digital document. Returns None when OCR is needed (images, scanned PDFs)."""
+def extract_text(ext: str, data: bytes, parser: str = "pypdf") -> str | None:
+    """Text from a born-digital document. Returns None when OCR is needed (images, scanned PDFs).
+
+    ``parser="docling"`` uses Docling (``pip install .[docling]``, MIT licensed) for PDF and DOCX, which keeps
+    tables and multi-column résumé layouts in reading order. PyMuPDF is not used: its AGPL licence does not suit a
+    hosted SaaS without a commercial licence."""
+    if parser == "docling" and ext in {".pdf", ".docx"}:
+        from docling.datamodel.base_models import DocumentStream
+        from docling.document_converter import DocumentConverter
+
+        result = DocumentConverter().convert(DocumentStream(name=f"document{ext}", stream=io.BytesIO(data)))
+        text = result.document.export_to_markdown()
+        return text if text.strip() else None
     if ext in {".csv", ".txt"}:
         return data.decode("utf-8", "replace")
     if ext == ".docx":

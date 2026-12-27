@@ -51,7 +51,16 @@ async function load(){
  let me;try{me=await api("/employer/me")}catch(e){$("#main").replaceChildren(h("p",{},"This link can't be used. Ask your recruiter for a new one."));return}
  brand(me.agency);
  $("#main").replaceChildren(h("div",{class:"card"},h("h3",{},`${me.employer} — candidates presented`),h("p",{class:"muted"},"Hiring decisions are yours. The evidence below was extracted against your approved, job-related requirements and reviewed by a recruiter; it is not a score.")),
-  ...(me.submissions.length?me.submissions.map(s=>card(s,me.can_decide)):[h("p",{class:"muted"},"No candidates yet.")]))}
+  ...me.feedback_due.map(f=>h("div",{class:"card"},h("b",{},`Check-in: ${f.role}`),feedbackForm(f))),
+  ...(me.submissions.length?me.submissions.map(s=>card(s,me.can_decide)):[h("p",{class:"muted"},"No candidates yet.")]),
+  me.agreement_in_place?jobForm():h("p",{class:"muted"},"Once your recruitment agreement is in place you can submit new roles here."))}
+function jobForm(){const f={t:h("input",{placeholder:"Job title",size:40}),d:h("textarea",{rows:8,style:"width:100%",placeholder:"Job description: responsibilities and the skills, experience and certifications the role requires"}),
+  l:h("input",{placeholder:"Location",size:24}),m:h("select",{},["hybrid","remote","onsite"].map(x=>h("option",{},x))),lo:h("input",{placeholder:"Salary min",size:10}),hi:h("input",{placeholder:"Salary max",size:10})};
+ const list=h("div");(async()=>{const rows=await api("/employer/requisitions");list.replaceChildren(rows.length?h("ul",{},rows.map(r=>h("li",{},`${r.title} — ${r.status}`))):"")})();
+ return h("div",{class:"card"},h("h4",{},"Submit a new role"),h("p",{class:"muted"},"The agency turns your description into job-related requirements and confirms them with you before anyone is assessed."),f.t,f.d,h("div",{class:"row"},f.l,f.m,f.lo,f.hi),
+  h("button",{class:"b",onclick:async()=>{await api("/employer/requisitions",{method:"POST",json:{title:f.t.value,description:f.d.value,location:f.l.value||null,work_mode:f.m.value,salary_min:f.lo.value||null,salary_max:f.hi.value||null}});alert("Received — your recruiter will confirm the requirements with you.");load()}},"Submit role"),list)}
+function feedbackForm(f){const sc=h("select",{},[5,4,3,2,1].map(v=>h("option",{value:v},v+" / 5")));const st=h("select",{},h("option",{value:"true"},"Still in the role"),h("option",{value:"false"},"No longer in the role"));const c=h("input",{placeholder:"Comment (optional)",size:40});
+ return h("div",{class:"row"},sc,st,c,h("button",{class:"b",onclick:async()=>{await api("/employer/feedback",{method:"POST",json:{placement_id:f.placement_id,score:+sc.value,still_employed:st.value==="true",comment:c.value||null}});load()}},"Send"))}
 function card(s,canDecide){
  return h("div",{class:"card"},h("div",{class:"row"},h("b",{},s.candidate),h("span",{class:"muted"},s.role),h("span",{class:"tag"},s.status)),
   h("div",{class:"muted"},s.headline||""),h("pre",{},s.summary),
@@ -62,7 +71,9 @@ function card(s,canDecide){
     s.status==="employer_interview"?h("button",{class:"b",onclick:()=>decide(s.submission_id,"offer")},"Making an offer"):null,
     h("button",{class:"b d",onclick:()=>decide(s.submission_id,"decline")},"Decline")]:null))}
 async function decide(id,decision){const note=prompt(decision==="decline"?"Job-related reason (shared with the recruiter)":"Note for the recruiter");if(!note)return;
- await api(`/employer/submissions/${id}/decision`,{method:"POST",json:{decision,note}});load()}
+ const body={decision,note};
+ if(decision==="offer"){const sal=prompt("Base salary offered (USD)");const start=prompt("Start date (YYYY-MM-DD)");if(!sal||!start)return;body.base_salary=+sal;body.start_date=start}
+ await api(`/employer/submissions/${id}/decision`,{method:"POST",json:body});load()}
 async function resume(id){const r=await fetch(`/portal/api/employer/submissions/${id}/resume`,{headers:{"X-Portal-Token":TOKEN}});if(!r.ok){alert("Not available");return}
  const b=await r.blob();const cd=r.headers.get("content-disposition")||"";const name=(cd.match(/filename="([^"]+)"/)||[])[1]||"resume";const a=h("a",{href:URL.createObjectURL(b),download:name});document.body.append(a);a.click();a.remove()}
 load();

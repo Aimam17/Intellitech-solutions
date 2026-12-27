@@ -64,6 +64,16 @@ Set `IL` in a requisition's `jurisdictions`.
 * Opt-out: every non-mandatory message has an opt-out line. Replies asking to stop are honoured automatically.
 * Outreach volume is capped per day (`RECRUITOPS_OUTREACH_DAILY_LIMIT`). First contact always needs a recruiter's approval.
 
+## Access reviews, telemetry and new products
+
+* **Access reviews.** Every 90 days the daily report raises a task for a compliance officer. The review snapshots every member's role and last sign-in, needs a keep/change/revoke decision for each, applies revocations at once, and never lets a reviewer decide on their own access.
+* **Telemetry.** Metrics, traces (including Langfuse), Teams alerts and the command center carry ids, job types, route templates, counts and costs. They never carry names, contact details, document text, prompts or model output.
+* **Semantic search.** Only the redacted skills summary is embedded. Results are listed in neutral order with the criteria they relate to; there is no similarity score or rank.
+* **Duplicates.** Possible duplicates are flagged, never merged automatically; a lead merges with a written reason.
+* **Offers.** Only the candidate accepts or declines an offer. A recruiter may record an answer given outside the portal, with evidence.
+* **CareerAI.** Off by default. See [commercial.md](commercial.md): fee rules for employment agencies, no pay-to-win, privacy.
+* **Launch gates.** [roadmap.md](roadmap.md) lists the gates, including counsel's review of employment discrimination, ADA, FCRA, NYC Local Law 144, privacy and agency licensing. Passing them shows the controls are in place; it is not a legal opinion.
+
 ## What remains the agency's job
 
 * Commission the independent bias audit, where required, and publish its summary.

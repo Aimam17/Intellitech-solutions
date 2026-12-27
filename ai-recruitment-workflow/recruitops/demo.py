@@ -83,11 +83,16 @@ def main() -> int:
     call("PUT", f"/tenants/{T}/members", OWNER, json={"email": RECRUITER, "role": "recruiter"})
     call("PUT", f"/tenants/{T}/members", OWNER, json={"email": LEAD, "role": "lead", "compliance_officer": True})
 
-    step(2, "Recruiter adds the employer (15% fee, 90-day guarantee) and a hiring-manager contact")
-    E = call("POST", f"/tenants/{T}/employers", RECRUITER, json={"name": "Orbital Freight", "status": "active",
-                                                                  "agreement_ref": "MSA-2026-014"})["id"]
+    step(2, "Recruiter adds the employer; a lead records the agreed 15% fee and 90-day guarantee; the owner approves")
+    E = call("POST", f"/tenants/{T}/employers", RECRUITER, json={"name": "Orbital Freight", "status": "prospect"})["id"]
     contact = call("POST", f"/tenants/{T}/employers/{E}/contacts", RECRUITER,
                    json={"name": "Priya Shah", "email": "priya@orbital.test", "title": "VP Engineering"})["id"]
+    proposal = call("POST", f"/tenants/{T}/employers/{E}/agreement", LEAD,
+                    json={"fee_percent": "15", "guarantee_days": 90, "payment_terms_days": 30, "agreement_ref": "MSA-2026-014"})
+    call("POST", f"/tenants/{T}/approvals/{proposal['approval_id']}/decision", OWNER, json={"approve": True})
+    work()
+    terms = next(e for e in call("GET", f"/tenants/{T}/employers", RECRUITER) if e["id"] == E)
+    print(f"     agreement {terms['agreement_status']} by {terms['agreement_approved_by']}: {terms['fee_percent']}% fee")
 
     step(3, "Requisition intake: the intake agent drafts job-related criteria from the description")
     R = call("POST", f"/tenants/{T}/requisitions", RECRUITER,
@@ -165,19 +170,27 @@ def main() -> int:
     call("POST", f"/portal/api/employer/submissions/{sid}/decision", token=emp_token,
          json={"decision": "interview", "note": "Strong Terraform background; panel next week."})
     call("POST", f"/portal/api/employer/submissions/{sid}/decision", token=emp_token,
-         json={"decision": "offer", "note": "Panel approved; offer at 182k."})
+         json={"decision": "offer", "note": "Panel approved.", "base_salary": 182000, "start_date": "2027-02-01"})
     work()
 
-    step(10, "Offer accepted: recruiter records the placement; a lead approves the invoice")
+    step(10, "The candidate accepts the offer in the portal; the recruiter records the placement; a lead approves the invoice")
+    me = call("GET", "/portal/api/candidate/me", token=cand_token)
+    offer = next(a["submission"] for a in me["applications"] if a["submission"] and a["submission"]["offer"])
+    print(f"     offer: {offer['offer']['base_salary']:,.0f} USD from {offer['offer']['start_date']}")
+    call("POST", f"/portal/api/candidate/offers/{offer['id']}", token=cand_token, json={"accept": True})
     pl = call("POST", f"/tenants/{T}/applications/{A}/placement", RECRUITER,
-              json={"base_salary": 182000, "start_date": "2027-02-01", "employer_decision_note": "Offer accepted 2026-12-18"})
+              json={"base_salary": 182000, "start_date": "2027-02-01", "employer_decision_note": "Offer accepted in the portal"})
     print(f"     fee {pl['fee_amount']} USD, guarantee until {pl['guarantee_until']}")
     print(f"     approved: {approve_all(LEAD, 'placement.invoice')}")
 
     step(11, "Monitoring: daily report, analytics and audit trail")
     call("POST", f"/tenants/{T}/discovery/scan", RECRUITER)
     work()
-    print(f"     analytics: {call('GET', f'/tenants/{T}/analytics', OWNER)}")
+    stats = call("GET", f"/tenants/{T}/analytics", OWNER)
+    print(f"     funnel conversion: {stats['conversion']}")
+    print(f"     fees invoiced: {stats['placement_fees_invoiced']}; AI cost this month: {stats['cost_this_month']['ai_total']}")
+    cc = call("GET", f"/tenants/{T}/command-center", OWNER)
+    print("     command center: " + ", ".join(f"{a['agent']}={a['state']}" for a in cc["agents"]))
     events = call("GET", f"/tenants/{T}/audit", LEAD, params={"limit": 1000})
     print(f"     audit events: {len(events)}; blocked actions: {sum(e['action'] == 'action.blocked' for e in events)}")
     dead = call("GET", f"/tenants/{T}/jobs", LEAD, params={"status": "dead"})

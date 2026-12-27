@@ -34,7 +34,7 @@ def process_document(ctx: AgentContext) -> dict:
         doc.scan_status = "clean"
     if doc.text_key is None:
         ext = "." + doc.filename.rsplit(".", 1)[-1].lower() if "." in doc.filename else ""
-        text = extract_text(ext, ctx.store.get(doc.storage_key))
+        text = extract_text(ext, ctx.store.get(doc.storage_key), ctx.settings.document_parser)
         if text is None:
             ctx.create_task("ocr_needed", f"{doc.filename} has no text layer: request a text PDF/DOCX or transcribe",
                             candidate_id=doc.candidate_id)

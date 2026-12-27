@@ -5,7 +5,11 @@ resource "aws_security_group" "alb" {
   vpc_id      = aws_vpc.main.id
 }
 
+# Without CloudFront the ALB is the public entry point; with it, only CloudFront's origin-facing addresses reach
+# the ALB (and a WAF rule checks the secret origin header, so other CloudFront distributions cannot use it).
 resource "aws_vpc_security_group_ingress_rule" "alb_https" {
+  count             = var.enable_cloudfront ? 0 : 1
+  description       = "HTTPS from the internet"
   security_group_id = aws_security_group.alb.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
@@ -14,6 +18,9 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_http" {
+  #checkov:skip=CKV_AWS_260:Port 80 only answers with a redirect to HTTPS (listener http)
+  count             = var.enable_cloudfront ? 0 : 1
+  description       = "HTTP, redirected to HTTPS"
   security_group_id = aws_security_group.alb.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
@@ -21,7 +28,33 @@ resource "aws_vpc_security_group_ingress_rule" "alb_http" {
   to_port           = 80
 }
 
+data "aws_ec2_managed_prefix_list" "cloudfront" {
+  count = var.enable_cloudfront ? 1 : 0
+  name  = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
+  count             = var.enable_cloudfront ? 1 : 0
+  description       = "HTTPS from CloudFront origin-facing addresses"
+  security_group_id = aws_security_group.alb.id
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront[0].id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.alb_https
+  to   = aws_vpc_security_group_ingress_rule.alb_https[0]
+}
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.alb_http
+  to   = aws_vpc_security_group_ingress_rule.alb_http[0]
+}
+
 resource "aws_vpc_security_group_egress_rule" "alb_to_tasks" {
+  description                  = "To application tasks"
   security_group_id            = aws_security_group.alb.id
   referenced_security_group_id = aws_security_group.tasks.id
   ip_protocol                  = "tcp"
@@ -31,6 +64,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_tasks" {
 
 # The ALB's OIDC action calls the identity provider's token and user-info endpoints.
 resource "aws_vpc_security_group_egress_rule" "alb_to_idp" {
+  description       = "HTTPS to the identity provider (sign-in)"
   security_group_id = aws_security_group.alb.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
@@ -39,6 +73,11 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_idp" {
 }
 
 resource "aws_s3_bucket" "alb_logs" {
+  #checkov:skip=CKV_AWS_18:This bucket is the access-log destination itself
+  #checkov:skip=CKV_AWS_21:Write-once log objects that expire after 400 days
+  #checkov:skip=CKV_AWS_144:Logs stay in the region they describe
+  #checkov:skip=CKV_AWS_145:ALB access logs support SSE-S3 only
+  #checkov:skip=CKV2_AWS_62:No consumers of new-object events for logs
   bucket        = "${local.name}-alb-logs-${local.account_id}"
   force_destroy = false
 }
@@ -68,6 +107,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
     filter {}
     expiration {
       days = 400
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
     }
   }
 }
@@ -106,6 +148,7 @@ resource "aws_s3_bucket_policy" "alb_logs" {
 }
 
 resource "aws_lb" "main" {
+  #checkov:skip=CKV2_AWS_76:The attached web ACL runs AWSManagedRulesKnownBadInputsRuleSet (Log4j rules included)
   name                       = local.name
   load_balancer_type         = "application"
   internal                   = false
@@ -152,7 +195,7 @@ resource "aws_lb_listener" "http" {
   }
 }
 
-# Staff routes: the ALB signs people in with the agency's identity provider and passes a signed
+# Staff routes: the ALB signs people in (the agency's identity provider, or Cognito) and passes a signed
 # x-amzn-oidc-data header, which the API verifies against this load balancer's ARN and AWS's public key.
 resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.main.arn
@@ -161,25 +204,50 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.certificate_arn
 
-  default_action {
-    type  = "authenticate-oidc"
-    order = 1
-    authenticate_oidc {
-      issuer                     = var.oidc_issuer
-      authorization_endpoint     = var.oidc_authorization_endpoint
-      token_endpoint             = var.oidc_token_endpoint
-      user_info_endpoint         = var.oidc_user_info_endpoint
-      client_id                  = var.oidc_client_id
-      client_secret              = var.oidc_client_secret
-      scope                      = "openid email profile"
-      session_timeout            = 28800
-      on_unauthenticated_request = "authenticate"
+  dynamic "default_action" {
+    for_each = var.auth_provider == "oidc" ? [1] : []
+    content {
+      type  = "authenticate-oidc"
+      order = 1
+      authenticate_oidc {
+        issuer                     = var.oidc_issuer
+        authorization_endpoint     = var.oidc_authorization_endpoint
+        token_endpoint             = var.oidc_token_endpoint
+        user_info_endpoint         = var.oidc_user_info_endpoint
+        client_id                  = var.oidc_client_id
+        client_secret              = var.oidc_client_secret
+        scope                      = "openid email profile"
+        session_timeout            = 28800
+        on_unauthenticated_request = "authenticate"
+      }
+    }
+  }
+  dynamic "default_action" {
+    for_each = var.auth_provider == "cognito" ? [1] : []
+    content {
+      type  = "authenticate-cognito"
+      order = 1
+      authenticate_cognito {
+        user_pool_arn              = aws_cognito_user_pool.staff[0].arn
+        user_pool_client_id        = aws_cognito_user_pool_client.alb[0].id
+        user_pool_domain           = aws_cognito_user_pool_domain.staff[0].domain
+        scope                      = "openid email"
+        session_timeout            = 28800
+        on_unauthenticated_request = "authenticate"
+      }
     }
   }
   default_action {
     type             = "forward"
     order            = 2
     target_group_arn = aws_lb_target_group.api.arn
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.auth_provider == "cognito" || (var.oidc_issuer != "" && var.oidc_client_id != "" && var.oidc_client_secret != "")
+      error_message = "auth_provider = \"oidc\" needs the oidc_* variables (or use auth_provider = \"cognito\")."
+    }
   }
 }
 
@@ -199,12 +267,67 @@ resource "aws_lb_listener_rule" "public" {
   }
 }
 
+# Prometheus metrics are scraped inside the task (ADOT sidecar on localhost); never served publicly.
+resource "aws_lb_listener_rule" "metrics_closed" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 5
+  action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "not found"
+      status_code  = "404"
+    }
+  }
+  condition {
+    path_pattern {
+      values = ["/metrics", "/metrics/*"]
+    }
+  }
+}
+
 # ---------------------------------------------------------------- web application firewall
 resource "aws_wafv2_web_acl" "main" {
   name  = local.name
   scope = "REGIONAL"
   default_action {
     allow {}
+  }
+
+  # With CloudFront in front: only requests that carry the distribution's secret origin header get through.
+  dynamic "rule" {
+    for_each = var.enable_cloudfront ? [1] : []
+    content {
+      name     = "origin-verify"
+      priority = 1
+      action {
+        block {}
+      }
+      statement {
+        not_statement {
+          statement {
+            byte_match_statement {
+              search_string         = random_password.origin_verify[0].result
+              positional_constraint = "EXACTLY"
+              field_to_match {
+                single_header {
+                  name = "x-origin-verify"
+                }
+              }
+              text_transformation {
+                priority = 0
+                type     = "NONE"
+              }
+            }
+          }
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "origin-verify"
+        sampled_requests_enabled   = false
+      }
+    }
   }
 
   rule {
@@ -337,7 +460,7 @@ resource "aws_wafv2_web_acl_association" "main" {
 
 resource "aws_cloudwatch_log_group" "waf" {
   name              = "aws-waf-logs-${local.name}"
-  retention_in_days = 90
+  retention_in_days = 400
   kms_key_id        = aws_kms_key.main.arn
 }
 
@@ -364,6 +487,7 @@ resource "aws_security_group" "tasks" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
+  description                  = "API port from the load balancer"
   security_group_id            = aws_security_group.tasks.id
   referenced_security_group_id = aws_security_group.alb.id
   ip_protocol                  = "tcp"
@@ -373,6 +497,7 @@ resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
 
 # Outbound HTTPS (Anthropic, Google, Stripe, Greenhouse, AWS APIs) through NAT, and PostgreSQL inside the VPC.
 resource "aws_vpc_security_group_egress_rule" "tasks_https" {
+  description       = "HTTPS to AWS APIs and providers through NAT"
   security_group_id = aws_security_group.tasks.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
@@ -381,6 +506,7 @@ resource "aws_vpc_security_group_egress_rule" "tasks_https" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "tasks_db" {
+  description                  = "PostgreSQL"
   security_group_id            = aws_security_group.tasks.id
   referenced_security_group_id = aws_security_group.db.id
   ip_protocol                  = "tcp"
@@ -420,7 +546,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.app.arn },
+      { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.app.arn, aws_secretsmanager_secret.integrations.arn] },
       { Effect = "Allow", Action = "kms:Decrypt", Resource = aws_kms_key.main.arn },
     ]
   })
@@ -438,17 +564,24 @@ resource "aws_iam_role" "task" {
 resource "aws_iam_role_policy" "task" {
   role = aws_iam_role.task.id
   policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:GetObjectTagging"]
-        Resource = "${aws_s3_bucket.documents.arn}/*"
-      },
-      { Effect = "Allow", Action = ["s3:ListBucket"], Resource = aws_s3_bucket.documents.arn },
-      { Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.main.arn },
-    ]
+    Version   = "2012-10-17"
+    Statement = concat(local.task_statements, local.task_metrics_statements)
   })
+}
+
+locals {
+  task_statements = [
+    {
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:GetObjectTagging"]
+      Resource = "${aws_s3_bucket.documents.arn}/*"
+    },
+    { Effect = "Allow", Action = ["s3:ListBucket"], Resource = aws_s3_bucket.documents.arn },
+    { Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"], Resource = aws_kms_key.main.arn },
+  ]
+  task_metrics_statements = var.enable_managed_prometheus ? [
+    { Effect = "Allow", Action = "aps:RemoteWrite", Resource = aws_prometheus_workspace.main[0].arn },
+  ] : []
 }
 
 locals {
@@ -466,13 +599,16 @@ locals {
     RECRUITOPS_MAIL_PROVIDER          = "google"
     RECRUITOPS_CALENDAR_PROVIDER      = "google"
     RECRUITOPS_BILLING_PROVIDER       = "stripe"
-    RECRUITOPS_ATS_PROVIDER           = "greenhouse"
+    RECRUITOPS_ATS_PROVIDER           = "live"
     RECRUITOPS_JOB_BOARD_FETCH        = "live"
     RECRUITOPS_DOCUMENT_STORE         = "s3"
     RECRUITOPS_S3_BUCKET              = aws_s3_bucket.documents.id
     RECRUITOPS_S3_KMS_KEY_ID          = aws_kms_key.main.arn
     RECRUITOPS_MALWARE_SCANNER        = "guardduty"
     RECRUITOPS_FIRM_TIMEZONE          = var.timezone
+    RECRUITOPS_EMBEDDING_PROVIDER     = var.embedding_provider
+    RECRUITOPS_OTEL_EXPORTER_ENDPOINT = var.otel_exporter_endpoint
+    RECRUITOPS_SERVICE_NAME           = local.name
   }
   environment = [for k, v in local.app_env : { name = k, value = v }]
 
@@ -480,12 +616,20 @@ locals {
     "RECRUITOPS_DATABASE_URL", "RECRUITOPS_PORTAL_SECRET", "RECRUITOPS_ANTHROPIC_API_KEY", "RECRUITOPS_STRIPE_API_KEY",
     "RECRUITOPS_STRIPE_WEBHOOK_SECRET", "RECRUITOPS_STRIPE_PRICES", "RECRUITOPS_GOOGLE_TOKENS", "RECRUITOPS_GREENHOUSE_CREDENTIALS",
   ]
-  secrets = [for k in local.secret_keys : { name = k, valueFrom = "${aws_secretsmanager_secret.app.arn}:${k}::" }]
+  # Optional integrations live in their own secret, so adding them never breaks an existing environment's secret.
+  integration_keys = [
+    "RECRUITOPS_TEAMS_WEBHOOK_URL", "RECRUITOPS_METRICS_TOKEN", "RECRUITOPS_VOYAGE_API_KEY", "RECRUITOPS_OTEL_EXPORTER_HEADERS",
+    "RECRUITOPS_LEVER_CREDENTIALS", "RECRUITOPS_BULLHORN_CREDENTIALS",
+  ]
+  secrets = concat(
+    [for k in local.secret_keys : { name = k, valueFrom = "${aws_secretsmanager_secret.app.arn}:${k}::" }],
+    [for k in local.integration_keys : { name = k, valueFrom = "${aws_secretsmanager_secret.integrations.arn}:${k}::" }],
+  )
 
   roles = {
     api       = { command = null, cpu = 512, memory = 1024, port = true }
     worker    = { command = ["recruitops-worker"], cpu = 512, memory = 1024, port = false }
-    scheduler = { command = ["recruitops-scheduler"], cpu = 256, memory = 512, port = false }
+    scheduler = { command = var.scheduler_mode == "eventbridge" ? ["recruitops-scheduler", "--once"] : ["recruitops-scheduler"], cpu = 256, memory = 512, port = false }
     migrate   = { command = ["recruitops-migrate", "upgrade"], cpu = 256, memory = 512, port = false }
   }
 
@@ -511,8 +655,8 @@ resource "aws_ecs_task_definition" "app" {
   volume {
     name = "tmp"
   }
-  container_definitions = jsonencode([
-    merge(
+  container_definitions = jsonencode(concat(
+    [merge(
       {
         name                   = each.key
         image                  = local.image
@@ -536,8 +680,26 @@ resource "aws_ecs_task_definition" "app" {
       { for k, v in { command = each.value.command } : k => v if v != null },
       { for k, v in { portMappings = [{ containerPort = 8000, protocol = "tcp" }] } : k => v if each.value.port },
       { for k, v in { healthCheck = lookup(local.health, each.key, null) } : k => { command = v, interval = 30, timeout = 5, retries = 3, startPeriod = 30 } if v != null },
-    )
-  ])
+    )],
+    # ADOT collector sidecar (API tasks only): scrapes /metrics on localhost and remote-writes to Managed Prometheus.
+    each.key == "api" && var.enable_managed_prometheus ? [{
+      name                   = "adot"
+      image                  = var.adot_image
+      essential              = false
+      readonlyRootFilesystem = true
+      environment            = [{ name = "AOT_CONFIG_CONTENT", value = local.adot_config }]
+      secrets                = [{ name = "RECRUITOPS_METRICS_TOKEN", valueFrom = "${aws_secretsmanager_secret.integrations.arn}:RECRUITOPS_METRICS_TOKEN::" }]
+      linuxParameters        = { capabilities = { drop = ["ALL"] } }
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.app.name
+          awslogs-region        = var.region
+          awslogs-stream-prefix = "adot"
+        }
+      }
+    }] : []
+  ))
 }
 
 resource "aws_ecs_service" "api" {
@@ -591,12 +753,14 @@ resource "aws_ecs_service" "worker" {
   }
 }
 
-# Exactly one scheduler: it only enqueues idempotent jobs, but one is all that is needed.
+# Exactly one scheduler: it only enqueues idempotent jobs, but one is all that is needed. With
+# scheduler_mode = "eventbridge" the service stays at zero tasks (the deploy script still rolls its task
+# definition, which EventBridge Scheduler runs every 5 minutes: see ops.tf).
 resource "aws_ecs_service" "scheduler" {
   name                               = "scheduler"
   cluster                            = aws_ecs_cluster.main.id
   task_definition                    = aws_ecs_task_definition.app["scheduler"].arn
-  desired_count                      = 1
+  desired_count                      = var.scheduler_mode == "service" ? 1 : 0
   launch_type                        = "FARGATE"
   enable_execute_command             = false
   deployment_minimum_healthy_percent = 0

@@ -32,7 +32,10 @@ provider "aws" {
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
-data "aws_availability_zones" "available" { state = "available" }
+data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:Subnets take the first two zones by index; a new zone does not change them
+  state = "available"
+}
 
 locals {
   name       = "recruitops-${var.environment}"
@@ -123,7 +126,7 @@ resource "aws_vpc_endpoint" "s3" {
 
 resource "aws_cloudwatch_log_group" "flow" {
   name              = "/${local.name}/vpc-flow"
-  retention_in_days = 90
+  retention_in_days = 400
   kms_key_id        = aws_kms_key.main.arn
 }
 

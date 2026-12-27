@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16.6-bookworm
+        image: pgvector/pgvector:0.8.7-pg16-bookworm
         env:
           POSTGRES_USER: ro
           POSTGRES_PASSWORD: ci-only
@@ -203,6 +203,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - run: terraform fmt -check -diff
       - run: terraform init -backend=false
       - run: terraform validate
+      - name: Checkov (infrastructure policy; justified exceptions are inline #checkov:skip comments)
+        run: |
+          pip install --quiet "checkov==3.*"
+          checkov -d . --framework terraform --quiet --compact --skip-download

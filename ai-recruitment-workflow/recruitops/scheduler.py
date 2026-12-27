@@ -1,7 +1,9 @@
 """``recruitops-scheduler``: recurring work for every agency.
 
 Mail polling every ``poll_mail_minutes``; business discovery at 07:00; the daily report and bias monitoring at
-``daily_report_at``; the retention sweep at 02:00 (all in the firm's time zone). Daily jobs carry the date in their
+``daily_report_at``; the retention sweep at 02:00; placement follow-ups at 09:00; outreach follow-ups at 10:00 on
+weekdays; per-use billing on the 1st of the month (all in the firm's time zone). Runs as a long-lived service, or
+with ``--once`` from EventBridge Scheduler. Daily jobs carry the date in their
 idempotency key and only run within two hours of their time, so restarts or a second scheduler never duplicate them.
 """
 
@@ -38,7 +40,9 @@ def due_jobs(now_local: datetime, last_poll: datetime | None, settings: Settings
     day = now_local.date().isoformat()
     daily = [("07:00", "discovery.scan", "discovery", "discovery-scan", True),
              (settings.daily_report_at, "monitoring.daily", "monitoring", "daily-report", True),
-             ("02:00", "compliance.retention_sweep", "compliance", "retention-sweep", False)]
+             ("02:00", "compliance.retention_sweep", "monitoring", "retention-sweep", False),
+             ("09:00", "followup.sweep", "communication", "follow-up-sweep", False),
+             ("10:00", "communication.follow_up_sweep", "communication", "outreach-follow-up", True)]
     for at, job_type, agent, kind, weekdays_only in daily:
         if weekdays_only and now_local.weekday() >= 5:
             continue
@@ -46,6 +50,9 @@ def due_jobs(now_local: datetime, last_poll: datetime | None, settings: Settings
         scheduled = now_local.replace(hour=h, minute=m, second=0, microsecond=0)
         if scheduled <= now_local < scheduled + timedelta(hours=2):
             out.append((job_type, agent, f"{kind}:{day}"))
+    if now_local.day == 1 and 3 <= now_local.hour < 5:  # per-use charges for the month that just ended
+        period = (now_local.date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+        out.append(("billing.report_usage", "orchestrator", f"usage-report:{period}"))
     return out
 
 
@@ -60,9 +67,15 @@ def tick(settings: Settings, last_poll: datetime | None) -> datetime | None:
 
 
 def main() -> None:
+    import argparse
+
     from recruitops import checks
     from recruitops.logs import setup_logging
 
+    parser = argparse.ArgumentParser(description="RecruitOps scheduler")
+    parser.add_argument("--once", action="store_true",
+                        help="enqueue what is due now and exit (for EventBridge Scheduler running an ECS task every 5 minutes)")
+    args = parser.parse_args()
     setup_logging()
     settings = get_settings()
     checks.enforce(settings)
@@ -75,6 +88,11 @@ def main() -> None:
         global _stop
         _stop = True
 
+    if args.once:
+        # Mail polling keys are per 5-minute slot, so a run every 5 minutes polls once per slot without state.
+        tick(settings, None)
+        log.info("scheduler: one tick done")
+        return
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     log.info("scheduler started")

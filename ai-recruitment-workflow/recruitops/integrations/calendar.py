@@ -19,6 +19,10 @@ class CalendarProvider(ABC):
     @abstractmethod
     def create_event(self, title: str, start: datetime, end: datetime, attendees: list[str]) -> str: ...
 
+    @abstractmethod
+    def cancel_event(self, event_id: str) -> None:
+        """Remove an event (rescheduling or cancellation). A missing event is not an error."""
+
 
 class FakeCalendarProvider(CalendarProvider):
     """Stand-in calendar. With ``state_file`` set, events are shared between processes through a JSON file."""
@@ -52,6 +56,11 @@ class FakeCalendarProvider(CalendarProvider):
         self.events[event_id] = {"title": title, "start": start, "end": end, "attendees": attendees}
         self._save()
         return event_id
+
+    def cancel_event(self, event_id):
+        self._load()
+        self.events.pop(event_id, None)
+        self._save()
 
 
 class GoogleCalendarProvider(CalendarProvider):
@@ -89,3 +98,12 @@ class GoogleCalendarProvider(CalendarProvider):
         }
         event = self.svc.events().insert(calendarId=self.calendar_id, body=body, sendUpdates="none").execute()
         return event["id"]
+
+    def cancel_event(self, event_id):
+        from googleapiclient.errors import HttpError
+
+        try:
+            self.svc.events().delete(calendarId=self.calendar_id, eventId=event_id, sendUpdates="all").execute()
+        except HttpError as e:
+            if e.resp.status not in (404, 410):  # already gone
+                raise

@@ -16,13 +16,13 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from recruitops import audit
+from recruitops import audit, workforce
 from recruitops.config import get_settings
-from recruitops.models import Job, JobStatus, utcnow
+from recruitops.models import AgentControl, Job, JobStatus, utcnow
 
 
 class PermanentError(Exception):
@@ -58,6 +58,7 @@ def enqueue(
     delay_seconds: float = 0,
 ) -> Job:
     """Create a job, or return the existing one when the idempotency key was already used."""
+    bot = workforce.agent_for(type, bot)  # every job belongs to one of the nine agents
     key = idempotency_key or f"{type}:{uuid.uuid4().hex}"
     existing = session.scalar(select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == key))
     if existing is not None:
@@ -88,7 +89,10 @@ def claim_next(session: Session, tenant_id: str | None = None, worker_id: str = 
     now = utcnow()
     due = and_(or_(Job.status == JobStatus.pending, Job.status == JobStatus.failed), Job.next_run_at <= now)
     abandoned = and_(Job.status == JobStatus.running, Job.locked_until.is_not(None), Job.locked_until < now)
-    stmt = select(Job).where(or_(due, abandoned)).order_by(Job.priority, Job.next_run_at, Job.created_at).limit(1)
+    paused = exists().where(AgentControl.tenant_id == Job.tenant_id, AgentControl.agent == Job.bot,
+                            AgentControl.paused.is_(True))
+    stmt = (select(Job).where(or_(due, abandoned), ~paused)
+            .order_by(Job.priority, Job.next_run_at, Job.created_at).limit(1))
     if tenant_id:
         stmt = stmt.where(Job.tenant_id == tenant_id)
     if session.bind is not None and session.bind.dialect.name == "postgresql":

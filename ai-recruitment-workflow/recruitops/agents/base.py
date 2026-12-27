@@ -13,11 +13,12 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from recruitops import audit, policy, providers
+from recruitops import audit, policy, providers, telemetry, workforce
 from recruitops import queue as q
 from recruitops.config import Settings
 from recruitops.integrations.llm import Usage
 from recruitops.models import (
+    AgentControl,
     Application,
     Approval,
     ApprovalStatus,
@@ -48,7 +49,7 @@ def handles(job_type: str, agent: str):
     def deco(fn: Handler) -> Handler:
         if job_type in REGISTRY:
             raise RuntimeError(f"duplicate handler for {job_type}")
-        REGISTRY[job_type] = HandlerSpec(job_type, agent, fn)
+        REGISTRY[job_type] = HandlerSpec(job_type, workforce.agent_for(job_type, agent), fn)
         return fn
 
     return deco
@@ -66,8 +67,8 @@ class NotAuthorized(q.PermanentError):
 class BudgetExceeded(q.Reschedule):
     """The agency's monthly AI budget is used up: model work waits (preparation only, nothing breaks)."""
 
-    def __init__(self):
-        super().__init__(3600, "monthly AI budget reached")
+    def __init__(self, reason: str = "monthly AI budget reached"):
+        super().__init__(3600, reason)
 
 
 class AgentContext:
@@ -115,12 +116,25 @@ class AgentContext:
                                     .where(LlmUsage.tenant_id == self.tenant_id, LlmUsage.created_at >= start))
         return Decimal(str(total or 0))
 
+    def month_spend_for_agent(self, agent: str) -> Decimal:
+        start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        total = self.session.scalar(select(func.coalesce(func.sum(LlmUsage.cost_usd), 0))
+                                    .where(LlmUsage.tenant_id == self.tenant_id, LlmUsage.bot == agent,
+                                           LlmUsage.created_at >= start))
+        return Decimal(str(total or 0))
+
     def _check_budget(self) -> None:
         if self.month_spend() >= Decimal(str(self.settings.llm_monthly_budget_usd)):
             # Logged, not audited: the job's writes roll back when it is rescheduled.
             log.warning("tenant %s reached its monthly AI budget (%s USD); model work paused", self.tenant_id,
                         self.month_spend())
             raise BudgetExceeded()
+        control = self.session.scalar(select(AgentControl).where(AgentControl.tenant_id == self.tenant_id,
+                                                                 AgentControl.agent == self.agent))
+        if control is not None and control.monthly_budget_usd is not None \
+                and self.month_spend_for_agent(self.agent) >= control.monthly_budget_usd:
+            log.warning("tenant %s: agent %s reached its monthly AI cap", self.tenant_id, self.agent)
+            raise BudgetExceeded(f"{self.agent} agent's monthly AI cap reached")
 
     def _record_usage(self, provider: str, purpose: str, usage: Usage) -> None:
         cost = (Decimal(usage.input_tokens) * Decimal(str(self.settings.llm_input_cost_per_mtok))
@@ -128,6 +142,7 @@ class AgentContext:
         self.session.add(LlmUsage(tenant_id=self.tenant_id, bot=self.agent, purpose=purpose, model=usage.model,
                                   input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
                                   cost_usd=cost.quantize(Decimal("0.00001"))))
+        telemetry.llm_used(self.agent, purpose, usage.model, usage.input_tokens, usage.output_tokens, float(cost))
 
     # ---- tenant-safe lookups ---------------------------------------------------------------------
     def owned(self, model, id_: str | None):

@@ -33,11 +33,29 @@ TEMPLATES: dict[str, tuple[str, str]] = {
                                "Hi {contact_name},\n\n{agency} has presented a candidate for {role}. Review the profile, "
                                "evidence summary and record your decision here:\n{link}\n\n{sender}"),
     "status_update": ("Update on {role}", "Hi {first_name},\n\n{text}\n\n{sender}"),
+    "interview_rescheduled": ("New interview times for {role}",
+                              "Hi {first_name},\n\nAs requested, your {kind} interview for {role} has been released. "
+                              "Please pick a new time here:\n{link}\n\n{sender}"),
+    "offer_received": ("Offer from {employer} for {role}",
+                       "Hi {first_name},\n\n{employer} would like to offer you the role {role}: base salary {salary}, "
+                       "start date {start}. Please review and accept or decline in your portal:\n{link}\n\n"
+                       "Take the time you need; you can ask us anything about the offer before you decide.\n\n{sender}"),
+    "retention_checkin": ("How is the new role going?",
+                          "Hi {first_name},\n\nIt has been about {days} days since you started as {role}. We would "
+                          "like to hear how it is going: a one-minute rating in your portal helps us look after you "
+                          "and the people we place after you.\n{link}\n\n{sender}"),
+    "employer_checkin": ("Check-in: {role}",
+                         "Hi {contact_name},\n\nIt has been about {days} days since your new {role} started. Please "
+                         "rate the placement and tell us anything we should know:\n{link}\n\n{sender}"),
+    "outreach_follow_up": ("Re: {role}",
+                           "Hi {first_name},\n\nFollowing up on my note about {role}. If the timing isn't right, no "
+                           "problem — just let me know and I won't follow up again.\n\n{sender}"),
 }
 
 # Messages that are transactional for an engaged candidate (may auto-send when policy allows).
 TRANSACTIONAL = {"portal_access", "consent_request", "assessment_invite", "interview_slots", "interview_confirmed",
-                 "submission_approval", "status_update"}
+                 "submission_approval", "status_update", "interview_rescheduled", "offer_received", "retention_checkin",
+                 "employer_checkin"}
 
 
 class _Default(dict):

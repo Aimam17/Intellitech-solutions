@@ -43,7 +43,7 @@ def env(tmp_path, monkeypatch):
 
         engine = get_engine(PG_URL)
         with engine.begin() as c:
-            c.exec_driver_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+            c.exec_driver_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION IF NOT EXISTS vector")
         Base.metadata.create_all(engine)
     else:
         init_db(db_url)
@@ -95,6 +95,7 @@ def agency(api):
     api("PUT", f"/tenants/{T}/members", OWNER, json={"email": LEAD, "role": "lead", "compliance_officer": True})
     api("PUT", f"/tenants/{T}/members", OWNER, json={"email": COORD, "role": "coordinator"})
     E = api("POST", f"/tenants/{T}/employers", RECRUITER, json={"name": "Orbital Freight", "status": "active"})["id"]
+    approve_agreement(api, T, E)
     contact = api("POST", f"/tenants/{T}/employers/{E}/contacts", RECRUITER,
                   json={"name": "Priya Shah", "email": "priya@orbital.test"})["id"]
     R = api("POST", f"/tenants/{T}/requisitions", RECRUITER,
@@ -128,3 +129,12 @@ def portal_token(tenant, kind, subject_id):
 
     with session_scope() as s:
         return issue_portal_link(s, tenant, kind, subject_id).split("#t=")[1]
+
+
+def approve_agreement(api, tenant, employer, fee="18"):
+    """Lifecycle step 2: a lead records the negotiated terms, the owner approves them."""
+    out = api("POST", f"/tenants/{tenant}/employers/{employer}/agreement", LEAD,
+              json={"fee_percent": fee, "guarantee_days": 90, "payment_terms_days": 30, "agreement_ref": "MSA-2026-01"})
+    api("POST", f"/tenants/{tenant}/approvals/{out['approval_id']}/decision", OWNER, json={"approve": True})
+    drain()
+    return out

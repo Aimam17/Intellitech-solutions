@@ -37,3 +37,22 @@ output "oidc_redirect_uri" {
   description = "Register this redirect URI with the identity provider"
   value       = "https://${var.domain_name}/oauth2/idpresponse"
 }
+
+output "cloudfront_domain_name" {
+  description = "With CloudFront: point domain_name (CNAME/alias) here, and origin_domain_name at the ALB"
+  value       = var.enable_cloudfront ? aws_cloudfront_distribution.main[0].domain_name : null
+}
+
+output "cognito_user_pool_id" {
+  description = "With Cognito sign-in: create staff users here (MFA is required)"
+  value       = var.auth_provider == "cognito" ? aws_cognito_user_pool.staff[0].id : null
+}
+
+output "prometheus_workspace_endpoint" {
+  value = var.enable_managed_prometheus ? aws_prometheus_workspace.main[0].prometheus_endpoint : null
+}
+
+output "integrations_secret_arn" {
+  description = "Teams webhook, Voyage key, OpenTelemetry headers, Lever/Bullhorn credentials"
+  value       = aws_secretsmanager_secret.integrations.arn
+}

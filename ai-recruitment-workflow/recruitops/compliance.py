@@ -29,6 +29,8 @@ from recruitops.models import (
     Application,
     AssessmentAssignment,
     Candidate,
+    CandidateEmbedding,
+    CareerSubscription,
     Consent,
     DemographicResponse,
     Document,
@@ -239,6 +241,8 @@ def export_candidate(session: Session, candidate: Candidate) -> dict:
         "messages": rows(Message, Message.candidate_id == cid),
         "documents": [{k: d[k] for k in ("id", "kind", "filename", "created_at")} for d in rows(Document, Document.candidate_id == cid)],
         "demographics_on_file": session.scalar(select(DemographicResponse.id).where(DemographicResponse.candidate_id == cid)) is not None,
+        "preferences": candidate.preferences or {},
+        "careerai": rows(CareerSubscription, CareerSubscription.candidate_id == cid),
     }
 
 
@@ -272,6 +276,10 @@ def anonymize_candidate(session: Session, candidate: Candidate, store, actor: st
     demo = session.scalar(select(DemographicResponse).where(DemographicResponse.candidate_id == cid))
     if demo:
         session.delete(demo)
+    for sub in session.scalars(select(CareerSubscription).where(CareerSubscription.candidate_id == cid)):
+        sub.feedback = []
+    session.execute(CandidateEmbedding.__table__.delete().where(CandidateEmbedding.candidate_id == cid))
+    candidate.preferences = {}
     if not session.scalar(select(Suppression).where(Suppression.tenant_id == candidate.tenant_id,
                                                     Suppression.email == candidate.email)):
         # Keep a one-way marker so a deleted person is not re-imported and contacted again.

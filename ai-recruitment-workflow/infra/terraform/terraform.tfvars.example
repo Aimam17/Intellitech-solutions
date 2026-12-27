@@ -15,3 +15,20 @@ platform_admins = "founder@example-agency.com"
 alert_email     = "ops@example-agency.com"
 nat_gateways    = 2
 db_multi_az     = true
+
+# Staff sign-in: "oidc" (above) or "cognito" (a user pool with MFA required; then the oidc_* lines are not needed)
+auth_provider = "oidc"
+
+# Optional edge: CloudFront in front of the ALB. origin_domain_name must resolve to the ALB and be covered by
+# certificate_arn; cloudfront_certificate_arn is a us-east-1 certificate for domain_name.
+enable_cloudfront          = false
+origin_domain_name         = ""
+cloudfront_certificate_arn = ""
+
+# "eventbridge" (EventBridge Scheduler runs a one-shot task every 5 minutes) or "service" (always-on)
+scheduler_mode = "eventbridge"
+
+# Observability and search
+enable_managed_prometheus = false
+otel_exporter_endpoint    = "" # e.g. "https://us.cloud.langfuse.com/api/public/otel"
+embedding_provider        = "none" # "voyage" for semantic talent-pool search (pgvector)

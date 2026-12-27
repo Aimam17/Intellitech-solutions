@@ -82,6 +82,9 @@ async def lifespan(_: FastAPI):
     setup_logging()
     settings = get_settings()
     checks.enforce(settings)
+    from recruitops import telemetry
+
+    telemetry.setup_tracing(settings)
     if settings.is_production:
         checks.require_migrated()
     else:
@@ -225,13 +228,16 @@ class SettingsIn(BaseModel):
     branding: dict | None = None
     watchlist: list[dict] | None = None  # [{"company", "ats": "greenhouse|lever|ashby", "token"}]
     focus_areas: list[str] | None = None
+    target_locations: list[str] | None = None  # business discovery: locations the agency recruits for
+    careerai_enabled: bool | None = None
 
 
 @router.get("/settings")
 def get_tenant_settings(tenant_id: str, _: Principal = Depends(VIEWER), s: Session = Depends(get_session)) -> dict:
     t = tenant(s, tenant_id)
     return {"name": t.name, "plan": t.plan, "subscription_status": t.subscription_status, "branding": t.branding,
-            "settings": t.settings, "features": sorted(plans.PLANS[t.plan]["features"]) if plans.PLANS[t.plan]["features"] != "all" else "all"}
+            "settings": t.settings, "addons": t.addons, "unit_prices": t.unit_prices,
+            "features": sorted(plans.PLANS[t.plan]["features"]) if plans.PLANS[t.plan]["features"] != "all" else "all"}
 
 
 @router.patch("/settings")
@@ -250,7 +256,11 @@ def patch_settings(tenant_id: str, body: SettingsIn, p: Principal = Depends(OWNE
                 raise HTTPException(422, "watchlist entries need company, ats (greenhouse|lever|ashby) and token")
         st["watchlist"] = body.watchlist[:200]
     if body.focus_areas is not None:
-        st["focus_areas"] = [f for f in body.focus_areas if f in ("cloud_devops", "security", "data_ml", "software")]
+        st["focus_areas"] = [f for f in body.focus_areas if f in ("cloud_devops", "security", "data_ml", "software", "govcon")]
+    if body.target_locations is not None:
+        st["target_locations"] = [str(x)[:80] for x in body.target_locations[:50]]
+    if body.careerai_enabled is not None:
+        st["careerai_enabled"] = body.careerai_enabled  # also needs the platform switch RECRUITOPS_CAREERAI_ENABLED
     t.settings = st
     audit.record(s, tenant_id, p.actor, "settings.updated", "tenant", tenant_id)
     return {"ok": True}
@@ -266,9 +276,12 @@ class EmployerIn(BaseModel):
     fee_percent: Decimal = Field(default=Decimal("15"), ge=0, le=50)
     guarantee_days: int = Field(default=90, ge=0, le=365)
     payment_terms_days: int = Field(default=30, ge=0, le=120)
-    ats: str = Field(default="portal", pattern="^(portal|greenhouse)$")
+    ats: str = Field(default="portal", pattern="^(portal|greenhouse|lever|bullhorn)$")
     ats_config: dict = Field(default_factory=dict)
     billing_email: str | None = None
+
+
+AGREEMENT_FIELDS = {"fee_percent", "guarantee_days", "payment_terms_days", "agreement_ref", "agreement_signed_on"}
 
 
 @router.post("/employers", status_code=201)
@@ -278,7 +291,7 @@ def create_employer(tenant_id: str, body: EmployerIn, p: Principal = Depends(REC
     count = s.scalar(select(func.count(Employer.id)).where(Employer.tenant_id == tenant_id))
     if limit is not None and count >= limit:
         raise HTTPException(402, f"the {t.plan} plan covers up to {limit} employers")
-    if body.ats == "greenhouse":
+    if body.ats != "portal":
         plans.require_feature(t, "ats")
     e = Employer(tenant_id=tenant_id, **body.model_dump())
     s.add(e)
@@ -291,7 +304,10 @@ def create_employer(tenant_id: str, body: EmployerIn, p: Principal = Depends(REC
 def update_employer(tenant_id: str, employer_id: str, body: dict, p: Principal = Depends(LEAD),
                     s: Session = Depends(get_session)) -> dict:
     e = owned(s.get(Employer, employer_id), tenant_id, "employer")
-    allowed = set(EmployerIn.model_fields)
+    blocked = set(body) & AGREEMENT_FIELDS
+    if blocked:
+        raise HTTPException(422, f"fees and terms change through POST /employers/{{id}}/agreement (owner approval): {sorted(blocked)}")
+    allowed = set(EmployerIn.model_fields) - AGREEMENT_FIELDS
     clean = EmployerIn(**{**row_dict(e), **{k: v for k, v in body.items() if k in allowed}})
     for k, v in clean.model_dump().items():
         setattr(e, k, v)
@@ -335,7 +351,8 @@ def run_discovery(tenant_id: str, _: Principal = Depends(RECRUITER), s: Session 
 
 @router.get("/leads")
 def list_leads(tenant_id: str, status: str | None = None, _: Principal = Depends(VIEWER), s: Session = Depends(get_session)) -> list[dict]:
-    stmt = select(Lead).where(Lead.tenant_id == tenant_id).order_by(Lead.created_at.desc()).limit(500)
+    # Prospects (companies) in priority order from documented hiring signals; see agents/discovery.py SIGNALS.
+    stmt = select(Lead).where(Lead.tenant_id == tenant_id).order_by(Lead.priority_score.desc(), Lead.created_at.desc()).limit(500)
     if status:
         stmt = stmt.where(Lead.status == status)
     return [row_dict(lead) for lead in s.scalars(stmt)]
@@ -514,8 +531,12 @@ def create_candidate(tenant_id: str, body: CandidateIn, p: Principal = Depends(R
     c = Candidate(tenant_id=tenant_id, **{**body.model_dump(), "email": email})
     s.add(c)
     s.flush()
+    from recruitops import candidates
+
+    dups = candidates.flag_duplicates(s, c, p.actor)
+    enqueue(s, tenant_id, "sourcing.embed", "sourcing", f"embed:{c.id}:created", candidate_id=c.id)
     audit.record(s, tenant_id, p.actor, "candidate.created", "candidate", c.id, source=body.source)
-    return {"id": c.id}
+    return {"id": c.id, "possible_duplicates": dups}
 
 
 @router.get("/candidates")
@@ -955,6 +976,8 @@ def prepare_submission(tenant_id: str, app_id: str, body: SubmissionIn, p: Princ
     if a.stage != "interview":
         raise HTTPException(409, "submit candidates after your interview")
     r = s.get(Requisition, a.requisition_id)
+    if s.get(Employer, r.employer_id).agreement_status != "approved":
+        raise HTTPException(409, "the employer's fees and terms are not approved yet (lifecycle step 2)")
     sub = s.scalar(select(Submission).where(Submission.application_id == a.id))
     if sub is None:
         sub = Submission(tenant_id=tenant_id, application_id=a.id, employer_id=r.employer_id, summary=body.summary,
@@ -984,7 +1007,15 @@ def record_placement(tenant_id: str, app_id: str, body: PlacementIn, p: Principa
         raise HTTPException(409, "record a placement once the employer's offer is accepted")
     r = s.get(Requisition, a.requisition_id)
     emp = s.get(Employer, r.employer_id)
+    if emp.agreement_status != "approved":
+        raise HTTPException(409, "the employer's fees and terms are not approved yet")
+    sub = s.scalar(select(Submission).where(Submission.application_id == a.id))
+    if sub is None or sub.candidate_decision != "accepted":
+        raise HTTPException(409, "the candidate has not accepted the offer (portal, or POST /submissions/{id}/candidate-decision)")
     pct = body.fee_percent or r.fee_percent or emp.fee_percent
+    settings = get_settings()
+    if not Decimal(str(settings.fee_percent_min)) <= pct <= Decimal(str(settings.fee_percent_max)):
+        raise HTTPException(422, f"fee must be within the agency's {settings.fee_percent_min}-{settings.fee_percent_max}% range")
     fee = fee_for(body.base_salary, pct)
     m = s.scalar(select(Membership).where(Membership.tenant_id == tenant_id, Membership.email == (r.owner or p.email)))
     commission = (fee * (m.commission_percent if m else Decimal(0)) / 100).quantize(Decimal("0.01"))
@@ -997,9 +1028,9 @@ def record_placement(tenant_id: str, app_id: str, body: PlacementIn, p: Principa
     pipeline.move(s, a, "placed", p.actor, get_settings(), note=body.employer_decision_note)
     s.add(Approval(tenant_id=tenant_id, action="placement.invoice",
                    summary=f"Invoice {emp.name} {fee:,.2f} USD ({pct}% of {body.base_salary:,.2f}) for {r.title}",
-                   payload={"placement_id": pl.id, "on_approve": {"type": "placement.invoice", "bot": "billing",
+                   payload={"placement_id": pl.id, "on_approve": {"type": "placement.invoice", "bot": "orchestrator",
                                                                    "payload": {"placement_id": pl.id}}},
-                   requested_by="billing", required_role="lead"))
+                   requested_by="orchestrator", required_role="lead"))
     audit.record(s, tenant_id, p.actor, "placement.recorded", "placement", pl.id, fee=str(fee))
     return {"placement_id": pl.id, "fee_amount": str(fee), "guarantee_until": pl.guarantee_until.isoformat()}
 
@@ -1150,17 +1181,11 @@ def resolve_data_request(tenant_id: str, rid: str, body: ResolveRequestIn, p: Pr
 
 @router.get("/analytics")
 def analytics(tenant_id: str, _: Principal = Depends(VIEWER), s: Session = Depends(get_session)) -> dict:
+    """Workflow health, cost, funnel conversion, placements, revenue, retention, satisfaction and fairness flags."""
     plans.require_feature(tenant(s, tenant_id), "analytics")
-    funnel = dict(s.execute(select(Application.stage, func.count()).where(Application.tenant_id == tenant_id)
-                            .group_by(Application.stage)).all())
-    filled = list(s.scalars(select(Requisition).where(Requisition.tenant_id == tenant_id, Requisition.filled_at.is_not(None))))
-    ttf = [(r.filled_at - r.opened_at).days for r in filled if r.opened_at]
-    placements = list(s.scalars(select(Placement).where(Placement.tenant_id == tenant_id)))
-    return {"funnel": funnel, "requisitions_filled": len(filled),
-            "median_time_to_fill_days": sorted(ttf)[len(ttf) // 2] if ttf else None,
-            "placements": len(placements),
-            "placement_fees_invoiced": str(sum((pl.fee_amount for pl in placements if pl.invoice_id), Decimal(0))),
-            "placement_fees_paid": str(sum((pl.fee_amount for pl in placements if pl.invoice_status == "paid"), Decimal(0)))}
+    from recruitops import finance
+
+    return finance.analytics(s, tenant_id)
 
 
 # ============================================================================================ assessments & govcon
@@ -1268,8 +1293,13 @@ def checkout(tenant_id: str, plan: str = Query(pattern="^(starter|professional|e
     return {"checkout_url": url}
 
 
+from recruitops import api_ext, portal_ext  # noqa: E402
 from recruitops.portal import portal_router, public_router  # noqa: E402
 
 app.include_router(router)
+app.include_router(api_ext.router, dependencies=[Depends(current_principal)])
+app.include_router(api_ext.platform)
+app.include_router(api_ext.ops)
 app.include_router(public_router)
 app.include_router(portal_router)
+app.include_router(portal_ext.router)
