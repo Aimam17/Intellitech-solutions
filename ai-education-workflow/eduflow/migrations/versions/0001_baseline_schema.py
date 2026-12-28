@@ -987,3 +987,6 @@ def downgrade() -> None:
     op.drop_table('agent_controls')
     op.drop_table('tenants')
     # ### end Alembic commands ###
+    # PostgreSQL keeps enum types after their tables are dropped.
+    sa.Enum(name="approvalstatus").drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name="jobstatus").drop(op.get_bind(), checkfirst=True)
