@@ -217,11 +217,17 @@ class SheetRead:
 
 
 def align(gray: np.ndarray) -> np.ndarray | None:
+    """Find the four corner markers (on the image, then on a binarized copy) and warp to the canonical page."""
     detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(_DICT), cv2.aruco.DetectorParameters())
-    corners, ids, _ = detector.detectMarkers(gray)
-    if ids is None:
-        return None
-    found = {int(i): c.reshape(4, 2).mean(axis=0) for i, c in zip(ids.flatten(), corners, strict=True) if int(i) in MARKER_CENTERS}
+    found: dict[int, np.ndarray] = {}
+    for img in (gray, cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]):
+        corners, ids, _ = detector.detectMarkers(img)
+        if ids is not None:
+            for i, c in zip(ids.flatten(), corners, strict=True):
+                if int(i) in MARKER_CENTERS:
+                    found.setdefault(int(i), c.reshape(4, 2).mean(axis=0))
+        if len(found) == 4:
+            break
     if len(found) < 4:
         return None
     src = np.float32([found[i] for i in range(4)])
@@ -240,14 +246,18 @@ def _decode_qr(page: np.ndarray, original: np.ndarray | None = None) -> str | No
                 cv2.medianBlur(binary, 3), page]
     if original is not None:
         attempts.append(original)
-    detector = cv2.QRCodeDetector()
-    for img in attempts:
-        try:
-            text, _, _ = detector.detectAndDecode(img)
-        except cv2.error:
-            continue
-        if text:
-            return text
+    attempts.insert(3, cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC))
+    detectors = [cv2.QRCodeDetector()]
+    if hasattr(cv2, "QRCodeDetectorAruco"):  # OpenCV 4.8+: a second, independent detector
+        detectors.append(cv2.QRCodeDetectorAruco())
+    for detector in detectors:
+        for img in attempts:
+            try:
+                text, _, _ = detector.detectAndDecode(img)
+            except cv2.error:
+                continue
+            if text:
+                return text
     return None
 
 

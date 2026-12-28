@@ -18,6 +18,9 @@ def _grade_class(api, school, answers):
     FakeOCR.script = {4: ("5", 0.97), 5: ("You need a common denominator before adding, so the result is five sixths.", 0.95)}
     out = upload(api, school, filled_sheets(api, school, answers))
     assert not dead_jobs(), dead_jobs()
+    with session_scope() as s:
+        unmatched = [(x.status, x.extraction) for x in s.scalars(select(Submission).where(Submission.student_id.is_(None)))]
+    assert not unmatched, unmatched  # every printed sheet is matched by its signed code
     return out
 
 
