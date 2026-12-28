@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Your flooring proposal</title>
+<style>
+:root{--ink:#1f2421;--muted:#5d655f;--line:#dde1dc;--accent:#2f5d46;--focus:#ffbf47}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,sans-serif;color:var(--ink);background:#f7f6f2}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+main{max-width:820px;margin:0 auto;padding:18px}.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}td.num{text-align:right}
+button{font:inherit;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}button.secondary{background:#fff;color:var(--accent)}
+input{font:inherit;border:1px solid #8a948c;border-radius:8px;padding:8px}label{display:block;margin:8px 0}.note{color:var(--muted);font-size:14px}
+</style>
+</head>
+<body><main id="view" aria-live="polite"><p>Loading…</p></main>
+<script>
+const $=s=>document.querySelector(s);const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=v=>"$"+Number(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+let TOKEN=(()=>{const m=location.hash.match(/t=([^&]+)/);if(m){try{sessionStorage.setItem("ffProposal",m[1])}catch(_){};history.replaceState(null,"",location.pathname);return m[1]}
+ try{return sessionStorage.getItem("ffProposal")||""}catch(_){return ""}})();
+async function api(path,opts={}){const h={"X-Portal-Token":TOKEN};if(opts.json){h["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+ const r=await fetch("/proposal-link"+path,Object.assign({},opts,{headers:h}));if(!r.ok){let d="";try{d=(await r.json()).detail}catch(_){};throw new Error(typeof d==="string"?d:"This link is not valid any more")}
+ return (r.headers.get("content-type")||"").includes("json")?r.json():r}
+async function show(){let p;try{p=await api("")}catch(e){$("#view").innerHTML=`<div class="card"><p>${esc(e.message)}. Ask the contractor for a new link.</p></div>`;return}
+ $("#view").innerHTML=`<div class="card"><h1 style="font-size:20px;margin:0">${esc(p.company)}: proposal ${esc(p.number)}</h1><p class="note">${esc(p.kind)} · ${esc(p.status)} · valid until ${esc(p.valid_until||"")}</p>
+ <p>${esc(p.cover_note||"")}</p><p><button class="secondary" id="pdf">Open the full proposal (PDF)</button></p></div>
+ <div class="card"><table>${p.line_items.map(l=>`<tr><td>${esc(l.label)}</td><td class="num">${esc(l.quantity)} ${esc(l.unit)}</td><td class="num">${money(l.amount)}</td></tr>`).join("")}
+ <tr><th colspan="2">Total</th><th class="num">${money(p.total)}</th></tr></table>
+ <h2 style="font-size:16px">Assumptions</h2><ul>${p.assumptions.map(a=>`<li>${esc(a)}</li>`).join("")}</ul><h2 style="font-size:16px">Not included</h2><ul>${p.exclusions.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></div>
+ ${p.can_accept?`<form class="card" id="acc"><label>Your full name<input name="full_name" required minlength="2" autocomplete="name"></label>
+ <label><input type="checkbox" name="agree" required> I accept this proposal, its price and terms.</label><p><button>Accept proposal</button> <button type="button" class="secondary" id="dec">Decline</button></p></form>`
+ :p.status==="accepted"?`<div class="card">Accepted. ${esc(p.company)} will contact you to schedule.</div>`:""}`;
+ $("#pdf").onclick=async()=>{const r=await api("/pdf");window.open(URL.createObjectURL(await r.blob()),"_blank","noopener")};
+ if($("#acc")){$("#acc").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await api("/decision",{method:"POST",json:{accept:true,full_name:f.get("full_name"),agree:!!f.get("agree")}});show()}catch(x){alert(x.message)}};
+  $("#dec").onclick=async()=>{const reason=prompt("Reason (optional)")??"";await api("/decision",{method:"POST",json:{accept:false,reason}});show()}}}
+show();
+</script></body></html>

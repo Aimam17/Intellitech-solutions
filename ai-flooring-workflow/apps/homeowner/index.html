@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FloorFlow: plan your new floor</title>
+<style>
+:root{--ink:#1f2421;--muted:#5d655f;--line:#dde1dc;--bg:#f7f6f2;--card:#fff;--accent:#2f5d46;--accent2:#b5793a;--ok:#1d7a46;--warn:#9a5b00;--focus:#ffbf47}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}a{color:var(--accent)}
+header{padding:14px 18px;background:var(--accent);color:#fff;display:flex;gap:10px;align-items:center}header h1{margin:0;font-size:18px;flex:1}
+header button{background:transparent;border-color:#cfe0d6}
+main{max-width:980px;margin:0 auto;padding:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card h2{margin:0 0 8px;font-size:18px}input,select,textarea,button{font:inherit}input,select,textarea{border:1px solid #8a948c;border-radius:8px;padding:8px 10px;background:#fff}
+button{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}button.secondary{background:#fff;color:var(--accent)}
+label{display:block;font-size:14px;color:var(--muted);margin:8px 0 3px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.note{font-size:14px;color:var(--muted)}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.steps span{padding:3px 10px;border-radius:99px;background:#e9eee9;font-size:13px}.steps span.on{background:var(--accent);color:#fff}
+.compare{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}.compare figure{margin:0}.compare img{width:100%;border-radius:8px;border:1px solid var(--line)}
+.swatches{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.sw{border:2px solid var(--line);border-radius:10px;padding:8px;cursor:pointer;background:#fff;text-align:left;color:var(--ink)}
+.sw[aria-pressed=true]{border-color:var(--accent2)}.sw i{display:block;height:46px;border-radius:6px;margin-bottom:6px}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}td.num{text-align:right}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#edf2ee}.tag.ok{background:#e5f4ea;color:var(--ok)}.tag.warn{background:#fff4e0;color:var(--warn)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-radius:8px;display:none;max-width:90vw}
+</style>
+</head>
+<body>
+<header><h1>FloorFlow</h1><button class="secondary" id="mydata" hidden>My data</button><button class="secondary" id="signout" hidden>Sign out</button></header>
+<main id="view" aria-live="polite"></main>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s);const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=v=>v==null?"–":"$"+Number(v).toLocaleString(undefined,{maximumFractionDigits:0});
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4500)}
+let TOKEN=(()=>{const m=location.hash.match(/t=([^&]+)/);if(m){try{sessionStorage.setItem("ffToken",m[1])}catch(_){};history.replaceState(null,"",location.pathname);return m[1]}
+ try{return sessionStorage.getItem("ffToken")||""}catch(_){return ""}})();
+async function api(path,opts={}){const h={"X-Portal-Token":TOKEN};if(opts.json){h["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+ const r=await fetch("/homeowner"+path,Object.assign({},opts,{headers:h}));
+ if(r.status===401){TOKEN="";try{sessionStorage.removeItem("ffToken")}catch(_){};signin();throw new Error("Please sign in again")}
+ if(!r.ok){let d="";try{d=(await r.json()).detail}catch(_){};throw new Error(typeof d==="string"?d:"Something went wrong ("+r.status+")")}
+ return (r.headers.get("content-type")||"").includes("json")?r.json():r}
+async function blobURL(path){return URL.createObjectURL(await (await api(path)).blob())}
+async function run(fn){try{await fn()}catch(e){toast(e.message)}}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+function signin(){$("#signout").hidden=$("#mydata").hidden=true;
+ $("#view").innerHTML=`<div class="card"><h2>See your new floor before you buy it</h2><p>Upload a photo of your room, try hardwood, vinyl plank, laminate or tile in it, get an early budget and choose which local contractors may see your project.</p>
+ <form id="si"><label>Email<input type="email" name="email" required autocomplete="email" style="width:100%"></label><label>First name (optional)<input name="name"></label>
+ <p><button>Email me a sign-in link</button></p><p class="note">Your photos and details stay private until you choose to share a project. We remove location data from photos.</p></form></div>`;
+ $("#si").onsubmit=e=>{e.preventDefault();run(async()=>{const r=await api("/signin",{method:"POST",json:Object.fromEntries(new FormData(e.target))});
+  $("#view").innerHTML=`<div class="card"><h2>Check your email</h2><p>We sent you a sign-in link.</p>${r.dev_link?`<p class="note">Development: <a href="${esc(r.dev_link)}">open the link</a></p>`:""}</div>`;
+  if(r.dev_link)$("#view a").onclick=e=>{e.preventDefault();location.href=r.dev_link;location.reload()}})}}
+
+async function home(){$("#signout").hidden=$("#mydata").hidden=false;const ps=await api("/projects");
+ $("#view").innerHTML=`<div class="card"><h2>Your projects</h2>${ps.map(p=>`<p><a href="#" data-p="${p.id}">${esc(p.title)}</a> <span class="tag">${esc(p.stage)}</span></p>`).join("")||"<p class=note>No projects yet.</p>"}</div>
+ <form class="card" id="np"><h2>Start a project</h2><label>What are you redoing?<input name="title" required placeholder="Living room and hallway" style="width:100%"></label>
+ <label>ZIP code<input name="zip" required pattern="\\d{5}" inputmode="numeric"></label><label>Budget (optional)</label><div class="row"><input name="budget_min" type="number" min="0" placeholder="from"><input name="budget_max" type="number" min="0" placeholder="to"></div>
+ <label>Floors you are considering</label><div class="row">${[["lvp","Vinyl plank"],["laminate","Laminate"],["engineered_hardwood","Engineered hardwood"],["solid_hardwood","Solid hardwood"],["porcelain_tile","Porcelain tile"],["natural_stone","Stone"],["carpet","Carpet"]]
+  .map(([v,l])=>`<label class="row" style="margin:0"><input type="checkbox" name="cat" value="${v}"> ${l}</label>`).join("")}</div><p><button>Create</button></p></form>`;
+ document.querySelectorAll("[data-p]").forEach(a=>a.onclick=e=>{e.preventDefault();project(a.dataset.p)});
+ $("#np").onsubmit=e=>{e.preventDefault();run(async()=>{const f=new FormData(e.target);const body={title:f.get("title"),zip:f.get("zip"),preferences:{categories:f.getAll("cat")}};
+  if(f.get("budget_min"))body.budget_min=f.get("budget_min");if(f.get("budget_max"))body.budget_max=f.get("budget_max");project((await api("/projects",{method:"POST",json:body})).id)})}}
+
+let PICK=null;
+async function project(id){const p=await api(`/projects/${id}`);const model=p.models[0];const photos=p.captures.filter(c=>c.kind==="photo");
+ const [cat,budgets,props]=await Promise.all([api("/catalog"),api(`/projects/${id}/budgets`),api(`/projects/${id}/proposals`)]);
+ const step=!photos.length?0:!model?1:!p.designs.length?2:!budgets.length?3:!p.shares.length?4:5;
+ $("#view").innerHTML=`<p><a href="#" id="back">← Your projects</a></p><h2>${esc(p.title)}</h2>
+ <div class="steps">${["Photos","Dimensions","Try floors","Budget","Contractors","Proposals"].map((s,i)=>`<span class="${i===step?"on":""}">${i+1}. ${s}</span>`).join("")}</div>
+ <section class="card"><h2>1. Room photos</h2><p class="note">Stand in a doorway at eye level and include as much floor as you can. Good light helps. A scan from the iPhone app, a floor plan or a short video also work.</p>
+  <div class="compare">${photos.map(c=>`<figure><img data-img="${c.id}" alt="Your ${esc(c.room_name||"room")} photo"><figcaption class="note">${esc(c.room_name||"Room")} · ${c.status==="analyzed"?(c.analysis.floor_share?`floor found (${Math.round(c.analysis.floor_share*100)}% of photo)`:"analyzed"):"analyzing…"}</figcaption></figure>`).join("")}</div>
+  <form id="up" class="row" style="margin-top:8px"><input type="file" name="file" accept="image/*,.pdf,.json,.ply,.mp4,.mov" capture="environment" required aria-label="Photo or plan"><input name="room_name" placeholder="Room name" size="12"><button>Upload</button></form></section>
+ <section class="card"><h2>2. Dimensions</h2>${model?`<p>${model.rooms.map(r=>esc(r.name)).join(", ")}: <b>${model.area.toFixed(0)} sq ft</b> <span class="tag ${model.scale_status==="verified"?"ok":"warn"}">${model.scale_status==="verified"?"verified by a contractor":"your measurements"}</span></p>`:""}
+  <p class="note">Measure each room wall to wall. A contractor verifies on site before any final price.</p>
+  <form id="rooms"><div id="roomrows">${(model?model.rooms:[{name:"",polygon:[[0,0],[12,0],[12,12],[0,12]],existing_floor:"carpet"}]).map(r=>roomRow(r)).join("")}</div>
+  <p class="row"><button type="button" class="secondary" id="addr">Add room</button><button>Save dimensions</button></p></form></section>
+ <section class="card"><h2>3. Try floors in your room</h2>${model?`<div class="swatches">${cat.map(x=>`<button type="button" class="sw" data-sw="${x.id}" aria-pressed="false"><i style="background:${esc(x.color_hex||"#ccc")}"></i>
+  <b>${esc(x.name)}</b><div class="note">${esc(x.color)} · $${Number(x.price_sqft).toFixed(2)}/sq ft material (example)</div></button>`).join("")}</div>
+  <div class="row" style="margin-top:8px"><label class="row" style="margin:0">Pattern <select id="pattern">${["straight","diagonal","herringbone","chevron","brick"].map(x=>`<option>${x}</option>`).join("")}</select></label><button id="try">Show it in my room</button></div>
+  <div class="compare" style="margin-top:12px">${p.designs.map(d=>`<figure>${photos.map(c=>`<img data-prev="${d.id}/${c.id}" alt="${esc(d.name)} in your room">`).join("")}
+  <figcaption><b>${esc(d.name)}</b> <button class="secondary" data-fav="${d.id}" aria-label="Favorite">${d.favorite?"★":"☆"}</button> <button class="secondary" data-budget="${d.id}">Budget</button></figcaption></figure>`).join("")}</div>
+  <p class="note">Previews are illustrative; color and texture vary by screen. Confirm with a physical sample.</p>`:`<p class="note">Add your room dimensions first.</p>`}</section>
+ <section class="card"><h2>4. Early budget</h2>${budgets.map(b=>{const d=p.designs.find(x=>x.id===b.design_option_id);return `<p><b>${esc(d?.name||"")}</b>: ${money(b.range.low)} – ${money(b.range.high)} for about ${Math.round(b.installed_sqft)} sq ft
+  <span class="tag warn">${esc(b.status)}</span></p>`}).join("")||"<p class=note>Choose a floor and press Budget.</p>"}${budgets[0]?`<p class="note">${esc(budgets[0].note)}</p>`:""}</section>
+ <section class="card"><h2>5. Contractors</h2>${p.shares.length?`<p>Shared with: ${p.shares.map(s=>`${esc(s.company)} (${esc(s.scopes.join(", "))}) <button class="secondary" data-unshare="${s.company_id}">Stop sharing</button>`).join(" ")}</p>`:""}
+  <div id="contractors"><button class="secondary" id="findc">Find contractors near me</button></div></section>
+ <section class="card"><h2>6. Proposals</h2>${props.map(x=>`<div class="card"><b>${esc(x.company)}</b> ${x.verified_company?'<span class="tag ok">verified</span>':""} <span class="tag">${esc(x.kind)}</span> <span class="tag">${esc(x.status)}</span>
+  <p><b>${money(x.total)}</b> · valid until ${esc(x.valid_until||"")}</p><p class="note">${esc(x.cover_note||"")}</p><p class="row"><button class="secondary" data-pdf="${x.id}">Open proposal</button>
+  ${x.can_accept?`<button data-accept="${x.id}">Accept</button><button class="secondary" data-decline="${x.id}">Decline</button>`:""}</p></div>`).join("")||"<p class=note>Proposals from contractors you shared with appear here.</p>"}</section>`;
+ $("#back").onclick=e=>{e.preventDefault();home()};
+ for(const img of document.querySelectorAll("[data-img]"))blobURL(`/captures/${img.dataset.img}/image`).then(u=>img.src=u).catch(()=>{});
+ for(const img of document.querySelectorAll("[data-prev]")){const [d,c]=img.dataset.prev.split("/");blobURL(`/designs/${d}/previews/${c}`).then(u=>img.src=u).catch(()=>img.alt="Preview on its way…")}
+ $("#up").onsubmit=e=>{e.preventDefault();run(async()=>{await api(`/projects/${id}/captures`,{method:"POST",body:new FormData(e.target)});toast("Uploaded. Finding the floor…");await wait(2500);project(id)})};
+ $("#addr").onclick=()=>$("#roomrows").insertAdjacentHTML("beforeend",roomRow({name:"",polygon:[[0,0],[10,0],[10,10],[0,10]],existing_floor:"carpet"}));
+ $("#rooms").onsubmit=e=>{e.preventDefault();run(async()=>{const rows=[...document.querySelectorAll(".roomrow")];let x=0;
+  const rooms=rows.map((r,i)=>{const w=+r.querySelector("[name=w]").value,d=+r.querySelector("[name=d]").value;const room={id:"r"+(i+1),name:r.querySelector("[name=n]").value||`Room ${i+1}`,
+   polygon:[[x,0],[x+w,0],[x+w,d],[x,d]],doorways:[{width_ft:3,transition:true}],existing_floor:r.querySelector("[name=f]").value};x+=w;return room});
+  await api(`/projects/${id}/models`,{method:"POST",json:{rooms}});toast("Saved");project(id)})};
+ document.querySelectorAll("[data-sw]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-sw]").forEach(o=>o.setAttribute("aria-pressed",o===b));PICK=b.dataset.sw});
+ $("#try")&&($("#try").onclick=()=>run(async()=>{if(!PICK)throw new Error("Choose a floor first");const prod=cat.find(c=>c.id===PICK);const pattern=$("#pattern").value;
+  await api(`/projects/${id}/designs`,{method:"POST",json:{name:`${prod.name}${pattern!=="straight"?" · "+pattern:""}`,selections:model.rooms.map(r=>({room_id:r.id,product_id:PICK,pattern}))}});
+  toast("Rendering your floor…");await wait(3500);project(id)}));
+ document.querySelectorAll("[data-fav]").forEach(b=>b.onclick=()=>run(async()=>{await api(`/designs/${b.dataset.fav}/favorite`,{method:"POST"});project(id)}));
+ document.querySelectorAll("[data-budget]").forEach(b=>b.onclick=()=>run(async()=>{await api(`/projects/${id}/budget`,{method:"POST",json:{room_model_id:model.id,design_option_id:b.dataset.budget}});toast("Working out a budget range…");await wait(2500);project(id)}));
+ document.querySelectorAll("[data-unshare]").forEach(b=>b.onclick=()=>run(async()=>{await api(`/projects/${id}/share/${b.dataset.unshare}`,{method:"DELETE"});toast("Sharing stopped");project(id)}));
+ $("#findc").onclick=()=>run(async()=>{const r=await api(`/projects/${id}/contractors`);
+  $("#contractors").innerHTML=`<p class="note">${esc(r.note)}</p>${r.suggestions.length?`<form id="share">${r.suggestions.map(s=>`<label class="row"><input type="checkbox" name="co" value="${s.company_id}"> <b>${esc(s.name)}</b>
+  ${s.verified?'<span class="tag ok">verified</span>':""} <span class="note">${esc(s.flooring_types.join(", "))}</span></label>`).join("")}
+  <p>Choose up to ${r.max_per_request}. What may they see?</p>${[["design","Room dimensions and designs (always)",1],["photos","Photos",1],["plans","Floor plans and scans",1],["contact","Name, email and phone",1],["address","Street address",0]]
+   .map(([v,l,c])=>`<label class="row" style="margin:0"><input type="checkbox" name="scope" value="${v}" ${c?"checked":""} ${v==="design"?"disabled":""}> ${l}</label>`).join("")}
+  <p><button>Share and request quotes</button></p></form>`:"<p>No contractors on the platform serve your ZIP code for these floors yet.</p>"}`;
+  $("#share")&&($("#share").onsubmit=e=>{e.preventDefault();run(async()=>{const f=new FormData(e.target);await api(`/projects/${id}/share`,{method:"POST",json:{company_ids:f.getAll("co"),scopes:f.getAll("scope")}});toast("Shared. Contractors usually reply within a day.");project(id)})})});
+ document.querySelectorAll("[data-pdf]").forEach(b=>b.onclick=()=>run(async()=>window.open(await blobURL(`/proposals/${b.dataset.pdf}/pdf`),"_blank","noopener")));
+ document.querySelectorAll("[data-accept]").forEach(b=>b.onclick=()=>run(async()=>{const name=prompt("Type your full name to accept this proposal and its terms");if(!name)return;
+  await api(`/proposals/${b.dataset.accept}/decision`,{method:"POST",json:{accept:true,full_name:name,agree:true}});toast("Accepted. The contractor will contact you to schedule.");project(id)}));
+ document.querySelectorAll("[data-decline]").forEach(b=>b.onclick=()=>run(async()=>{const reason=prompt("Reason (optional)")??"";await api(`/proposals/${b.dataset.decline}/decision`,{method:"POST",json:{accept:false,reason}});project(id)}))}
+function roomRow(r){const xs=r.polygon.map(p=>p[0]),ys=r.polygon.map(p=>p[1]);const w=Math.max(...xs)-Math.min(...xs),d=Math.max(...ys)-Math.min(...ys);
+ return `<div class="row roomrow"><input name="n" placeholder="Room" value="${esc(r.name)}" aria-label="Room name"><input name="w" type="number" step="0.1" min="2" value="${w}" aria-label="Width in feet" style="width:90px"> ×
+ <input name="d" type="number" step="0.1" min="2" value="${d}" aria-label="Length in feet" style="width:90px"> ft <select name="f" aria-label="Current floor">${["carpet","hardwood","tile","vinyl","laminate","none"].map(x=>`<option ${x===r.existing_floor?"selected":""}>${x}</option>`).join("")}</select></div>`}
+$("#signout").onclick=()=>{TOKEN="";try{sessionStorage.removeItem("ffToken")}catch(_){};signin()};
+$("#mydata").onclick=()=>run(async()=>{$("#view").innerHTML=`<div class="card"><h2>Your data</h2><p>Download everything we hold about you, or delete your account, projects and photos. Contractors you shared with keep their own business records (proposals, invoices) as the law requires.</p>
+ <p class="row"><button id="exp">Download my data</button><button class="secondary" id="del">Delete my account</button> <a href="#" id="back">Back</a></p></div>`;
+ $("#back").onclick=e=>{e.preventDefault();home()};
+ $("#exp").onclick=()=>run(async()=>{const d=await api("/me/export");const u=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:"application/json"}));Object.assign(document.createElement("a"),{href:u,download:"floorflow-my-data.json"}).click()});
+ $("#del").onclick=()=>run(async()=>{if(!confirm("Delete your account, projects and photos? This cannot be undone."))return;await api("/me",{method:"DELETE"});TOKEN="";signin();toast("Deleted")})});
+TOKEN?home().catch(()=>signin()):signin();
+</script>
+</body>
+</html>

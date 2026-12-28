@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent management</title>
+<style>
+:root{--ink:#e8ecf3;--muted:#9aa5b8;--line:#2b3445;--bg:#121722;--card:#1a2130;--accent:#6aa4ff;--ok:#4cc38a;--warn:#f0b44c;--bad:#ff6b6b;--focus:#ffbf47}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+header{display:flex;gap:10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}h1{font-size:16px;margin:0 10px 0 0}
+input,select,button{font:inherit;background:#0e131c;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px}button{cursor:pointer;border-color:var(--accent)}
+main{padding:16px;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.state{font-weight:600}.idle{color:var(--muted)}.working{color:var(--accent)}.queued{color:var(--warn)}.attention,.paused{color:var(--bad)}.muted{color:var(--muted)}
+#side{padding:0 16px 16px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:5px;text-align:left}
+</style>
+</head>
+<body>
+<header><h1>Agent management</h1>
+<label>Management token <input id="tok" type="password" size="28" autocomplete="off"></label>
+<label>Company <select id="org"></select></label><span id="live" class="muted" role="status"></span></header>
+<main id="agents" aria-live="polite"></main>
+<section id="side"><h2>Dead-letter jobs</h2><div id="dead" class="muted">–</div><h2>Recent activity</h2><div id="act" class="muted">–</div></section>
+<script>
+const $=s=>document.querySelector(s);const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let TOKEN="",ORG="",ws=null;const dev=()=>{try{return localStorage.getItem("devEmail")||""}catch(_){return ""}};
+async function api(path,opts={}){const headers={"X-Management-Token":TOKEN};if(dev())headers["X-User-Email"]=dev();if(opts.json){headers["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+ const r=await fetch("/manage"+path,Object.assign({},opts,{headers}));if(!r.ok){let d="";try{d=(await r.json()).detail}catch(_){};throw new Error(typeof d==="string"?d:r.status)}return r.json()}
+function draw(snap){$("#agents").innerHTML=snap.agents.map(a=>`<div class="card"><div><b>${esc(a.title)}</b> <span class="state ${a.state}">${a.state}</span></div>
+ <div class="muted">${esc(a.responsibilities)}</div><div>Jobs: ${Object.entries(a.jobs).map(([k,v])=>`${k} ${v}`).join(", ")||"none"}</div>
+ <div>AI spend this month: $${a.spend_this_month_usd}${a.monthly_budget_usd?` of $${a.monthly_budget_usd}`:""}</div>${a.pause_reason?`<div class="paused">Paused: ${esc(a.pause_reason)}</div>`:""}
+ <div style="margin-top:6px"><button data-agent="${a.agent}" data-pause="${a.paused?0:1}">${a.paused?"Resume":"Pause"}</button>
+ <button data-agent="${a.agent}" data-budget="1">Set cap</button></div></div>`).join("");
+ $("#act").innerHTML=`<table>${snap.activity.map(e=>`<tr><td>${esc(e.at.slice(11,19))}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td><td>${esc(e.entity||"")}</td></tr>`).join("")}</table>`;
+ document.querySelectorAll("[data-pause]").forEach(b=>b.onclick=async()=>{const pause=b.dataset.pause==="1";const reason=pause?prompt("Reason (shown in the audit log)"):null;if(pause&&!reason)return;
+  await api(`/tenants/${ORG}/agents/${b.dataset.agent}`,{method:"PUT",json:{paused:pause,reason}});refresh()});
+ document.querySelectorAll("[data-budget]").forEach(b=>b.onclick=async()=>{const v=prompt("Monthly AI cap in USD (empty to clear)");if(v===null)return;
+  await api(`/tenants/${ORG}/agents/${b.dataset.agent}`,{method:"PUT",json:v.trim()?{monthly_budget_usd:v.trim()}:{clear_budget:true}});refresh()})}
+async function refresh(){draw(await api(`/tenants/${ORG}/command-center`));const d=await api(`/tenants/${ORG}/dead-jobs`);
+ $("#dead").innerHTML=d.length?`<table>${d.map(j=>`<tr><td>${esc(j.type)}</td><td>${esc(j.agent)}</td><td>${esc(j.error)}</td><td><button data-replay="${j.id}">Replay</button></td></tr>`).join("")}</table>`:"None.";
+ document.querySelectorAll("[data-replay]").forEach(b=>b.onclick=async()=>{await api(`/jobs/${b.dataset.replay}/replay`,{method:"POST"});refresh()})}
+function live(){if(ws)ws.close();const proto=location.protocol==="https:"?"wss":"ws";
+ ws=new WebSocket(`${proto}://${location.host}/manage/ws/${ORG}`,["mt."+TOKEN]);ws.onmessage=e=>{draw(JSON.parse(e.data));$("#live").textContent="live"};ws.onclose=()=>$("#live").textContent="polling";}
+$("#tok").onchange=async e=>{TOKEN=e.target.value;try{const ts=await api("/tenants");$("#org").innerHTML=ts.map(t=>`<option value="${t.id}">${esc(t.name)} (${t.kind})</option>`).join("");
+ ORG=ts[0]?.id;await refresh();live()}catch(x){$("#live").textContent=x.message}};
+$("#org").onchange=e=>{ORG=e.target.value;refresh();live()};setInterval(()=>{if(ORG&&(!ws||ws.readyState!==1))refresh()},10000);
+</script>
+</body>
+</html>

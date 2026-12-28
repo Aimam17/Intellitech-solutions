@@ -1,0 +1,223 @@
+name: ai-flooring-workflow
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ai-flooring-workflow/**"
+      - ".github/workflows/ai-flooring-workflow*.yml"
+  pull_request:
+    paths:
+      - "ai-flooring-workflow/**"
+      - ".github/workflows/ai-flooring-workflow*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flooring-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ai-flooring-workflow
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check floorflow tests
+      - run: pytest -q
+      - name: End-to-end demo (fake providers)
+        run: cd /tmp && python -m floorflow.demo
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-bookworm
+        env:
+          POSTGRES_USER: ff
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: ff
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    env:
+      FLOORFLOW_DATABASE_URL: postgresql+psycopg://ff:ci-only@localhost:5432/ff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,postgres]"
+      - name: Migrations upgrade, match the models, downgrade and re-upgrade
+        run: |
+          floorflow-migrate upgrade
+          floorflow-migrate check
+          floorflow-migrate downgrade base
+          floorflow-migrate upgrade
+          floorflow-migrate current
+      - name: Test suite on PostgreSQL (SKIP LOCKED, leases, enums)
+        env:
+          FLOORFLOW_TEST_DATABASE_URL: postgresql+psycopg://ff:ci-only@localhost:5432/ff
+        run: pytest -q
+
+  shell-and-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck deploy scripts
+        run: shellcheck -S warning deploy/*.sh
+      - name: Compose file is valid
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ai-flooring-workflow
+          load: true
+          tags: floorflow:local
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=flooring
+          cache-to: type=gha,mode=max,scope=flooring
+      - name: Vulnerability scan (fail on fixable critical/high)
+        run: |
+          v=0.77.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --format json -o trivy.json floorflow:local
+          jq -r '.Results[] | .Target as $t | (.Vulnerabilities // [])[] | "\(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) [\($t) \(.PkgPath // "")]"' trivy.json | tee findings.txt
+          test ! -s findings.txt
+      - name: Container runs read-only as non-root (development mode)
+        run: |
+          docker run -d --name dev --read-only --tmpfs /tmp --cap-drop ALL -p 8000:8000 \
+            -e FLOORFLOW_DATABASE_URL=sqlite:////tmp/ci.db -e FLOORFLOW_DOCUMENT_STORE_PATH=/tmp/docs \
+            -e FLOORFLOW_FAKE_STATE_DIR=/tmp/fake floorflow:local
+          for _ in $(seq 1 30); do curl -fsS localhost:8000/ready && break; sleep 1; done
+          curl -fsS localhost:8000/ready
+          test "$(docker exec dev id -u)" = "10001"
+          curl -fsSI localhost:8000/health | grep -i "x-frame-options: DENY"
+          curl -fsS localhost:8000/home | grep "<title>" >/dev/null
+          curl -fsS localhost:8000/static/OrbitControls.js | grep OrbitControls >/dev/null
+      - name: Production refuses unsafe settings
+        run: |
+          set +e
+          out=$(docker run --rm -e FLOORFLOW_ENVIRONMENT=production floorflow:local floorflow-worker 2>&1)
+          rc=$?
+          set -e
+          echo "$out" | tail -14
+          test "$rc" -ne 0 && echo "$out" | grep "refusing to start in production" >/dev/null
+      - name: Save image for the stack test
+        run: docker save floorflow:local | gzip > /tmp/floorflow.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: floorflow-image
+          path: /tmp/floorflow.tar.gz
+          retention-days: 1
+
+  stack:
+    # PostgreSQL, ClamAV with real signatures, migrations, API, worker and scheduler from docker-compose.yml.
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: floorflow-image
+          path: /tmp
+      - run: gunzip -c /tmp/floorflow.tar.gz | docker load
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
+          docker compose up -d --no-build
+          for _ in $(seq 1 180); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q api)" 2>/dev/null || true)
+            [ "$state" = "healthy" ] && break
+            sleep 5
+          done
+          docker compose ps
+          [ "$state" = "healthy" ]
+      - name: Malware scan, photo analysis and rendering through the running stack
+        run: |
+          docker compose exec -T api python - <<'PY'
+          import json, time, urllib.request, urllib.error, uuid
+          from floorflow.services import samples
+          base = "http://127.0.0.1:8000"
+          def call(path, method="GET", body=None, ctype="application/json", who="admin@platform.test", raw=False):
+              req = urllib.request.Request(base + path, data=body, method=method,
+                                           headers={"X-User-Email": who, "Content-Type": ctype})
+              try:
+                  r = urllib.request.urlopen(req, timeout=60); data = r.read()
+                  return r.status, (data if raw else json.loads(data or b"{}"))
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+          j = lambda o: json.dumps(o).encode()
+          def upload(path, name, data, ctype, fields=None):
+              b = uuid.uuid4().hex
+              body = (f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {ctype}\r\n\r\n").encode() + data
+              for k, v in (fields or {}).items():
+                  body += f"\r\n--{b}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}".encode()
+              return call(path, "POST", body + f"\r\n--{b}--\r\n".encode(), f"multipart/form-data; boundary={b}")
+          assert call("/ready")[0] == 200
+          code, t = call("/tenants", "POST", j({"name": "CI Floors", "slug": "ci-floors", "owner_email": "admin@platform.test",
+                                               "modules": ["measure", "estimate"]}))
+          assert code == 201, t
+          T = t["id"]
+          eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+          bad = upload(f"/tenants/{T}/catalog/import", "catalog.csv", eicar, "text/csv")
+          print("eicar:", bad)
+          assert bad[0] == 422 and "malware" in str(bad[1]).lower(), bad
+          code, p = call(f"/tenants/{T}/projects", "POST", j({"title": "CI living room"}))
+          assert code == 201, p
+          code, cap = upload(f"/tenants/{T}/projects/{p['id']}/captures", "room.jpg", samples.room_photo_jpeg(), "image/jpeg")
+          assert code == 202, cap
+          for _ in range(40):
+              code, proj = call(f"/tenants/{T}/projects/{p['id']}")
+              if proj["captures"][0]["status"] in ("analyzed", "needs_input", "failed"):
+                  break
+              time.sleep(2)
+          print(proj["captures"][0])
+          assert proj["captures"][0]["status"] == "analyzed" and proj["captures"][0]["analysis"]["floor_share"] > 0.2
+          code, m = call(f"/tenants/{T}/projects/{p['id']}/models", "POST", j({"rooms": samples.ROOMS}))
+          assert code == 201 and abs(m["area"] - 472) < 0.5, m
+          code, svg = call(f"/tenants/{T}/models/{m['id']}/takeoff.svg", raw=True)
+          assert code == 200 and svg.startswith(b"<svg")
+          PY
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 120
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-flooring-workflow/infrastructure/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: terraform fmt -check -diff
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - name: Checkov (infrastructure policy; justified exceptions are inline #checkov:skip comments)
+        run: |
+          pip install --quiet "checkov==3.*"
+          checkov -d . --framework terraform --quiet --compact --skip-download

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Floor visualizer</title>
+<style>
+:root{--ink:#1f2421;--muted:#5d655f;--line:#dde1dc;--accent:#2f5d46;--focus:#ffbf47}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:#fff}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+main{padding:14px;max-width:1000px;margin:0 auto}h1{font-size:18px;margin:0 0 8px}.grid{display:grid;gap:14px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}@media(max-width:720px){.grid{grid-template-columns:1fr}}
+.stage{border:1px dashed #aab;border-radius:10px;min-height:280px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fafafa}.stage img{width:100%;display:block}
+.sw{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));max-height:320px;overflow:auto}.sw button{border:2px solid var(--line);border-radius:8px;background:#fff;padding:6px;text-align:left;cursor:pointer;font:inherit;font-size:13px}
+.sw button[aria-pressed=true]{border-color:var(--accent)}.sw i{display:block;height:34px;border-radius:5px;margin-bottom:4px}
+button.main{font:inherit;border:0;background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}input,select{font:inherit;border:1px solid #8a948c;border-radius:6px;padding:6px}
+.note{font-size:13px;color:var(--muted)}label{display:block;margin:6px 0}
+</style>
+</head>
+<body><main>
+<h1 id="company">Floor visualizer</h1>
+<div class="grid"><div><div class="stage" id="stage"><label style="text-align:center;cursor:pointer">Upload a photo of your room<br><input type="file" id="photo" accept="image/*" capture="environment"></label></div>
+<p class="note" id="disclaimer"></p></div>
+<div><div class="sw" id="products" role="group" aria-label="Floors"></div>
+<label>Pattern <select id="pattern"><option>straight</option><option>diagonal</option><option>herringbone</option><option>chevron</option><option>brick</option></select></label>
+<p><button class="main" id="go">Show it in my room</button></p>
+<details><summary>Request a quote</summary><form id="quote"><label>Name <input name="name" required autocomplete="name"></label><label>Email <input name="email" type="email" required autocomplete="email"></label>
+<label>ZIP code <input name="zip" required pattern="\d{5}" inputmode="numeric"></label>
+<label><input type="checkbox" name="consent" required> Share my name, email and room photo with <span class="co">this company</span> so they can contact me about a quote.</label>
+<p><button class="main">Request a quote</button></p></form></details><p id="msg" role="status" class="note"></p></div></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KEY=location.pathname.split("/").pop();let PICK=null,FILE=null;
+// The photo is rendered on our server and not stored; nothing is kept unless you request a quote.
+(async()=>{const c=await (await fetch(`/widget/${KEY}/config`)).json();$("#company").textContent=`${c.company}: floor visualizer`;document.querySelectorAll(".co").forEach(e=>e.textContent=c.company);
+ $("#disclaimer").textContent=c.note+" Your photo is processed to show the preview and is not stored unless you request a quote.";
+ if(c.primary_color)document.documentElement.style.setProperty("--accent",c.primary_color);
+ $("#products").innerHTML=c.products.map(p=>`<button type="button" data-p="${p.id}" aria-pressed="false"><i style="background:${esc(p.color_hex||"#ccc")}"></i><b>${esc(p.name)}</b><br>${esc(p.color)}</button>`).join("");
+ document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-p]").forEach(o=>o.setAttribute("aria-pressed",o===b));PICK=b.dataset.p})})();
+$("#photo").onchange=e=>{FILE=e.target.files[0];if(FILE)$("#stage").innerHTML=`<img alt="Your room" src="${URL.createObjectURL(FILE)}">`};
+$("#go").onclick=async()=>{if(!FILE||!PICK){$("#msg").textContent="Upload a photo and choose a floor.";return}
+ $("#msg").textContent="Rendering…";const fd=new FormData();fd.append("file",FILE);fd.append("product_id",PICK);fd.append("pattern",$("#pattern").value);
+ const r=await fetch(`/widget/${KEY}/render`,{method:"POST",body:fd});if(!r.ok){let d="";try{d=(await r.json()).detail}catch(_){};$("#msg").textContent=d||"Could not render this photo.";return}
+ $("#stage").innerHTML=`<img alt="Your room with the selected floor" src="${URL.createObjectURL(await r.blob())}">`;$("#msg").textContent=""};
+$("#quote").onsubmit=async e=>{e.preventDefault();if(!PICK){$("#msg").textContent="Choose a floor first.";return}const f=new FormData(e.target);const fd=new FormData();
+ fd.append("name",f.get("name"));fd.append("email",f.get("email"));fd.append("zip",f.get("zip"));fd.append("product_id",PICK);fd.append("consent_contact",!!f.get("consent"));if(FILE)fd.append("file",FILE);
+ const r=await fetch(`/widget/${KEY}/request`,{method:"POST",body:fd});const d=await r.json().catch(()=>({}));
+ $("#msg").textContent=r.ok?`Sent to ${d.company}. Check your email for a link to follow your project.`:(d.detail||"Could not send the request.")};
+</script></body></html>

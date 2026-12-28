@@ -1,0 +1,8 @@
+sku,manufacturer,name,category,color,color_hex,finish,length_in,width_in,thickness_mm,coverage_sqft,unit,waste,install_methods,material_cost_sqft,supplier,availability,lead_time_days
+LVP-CO-7,Sample Mills,Coastal Oak LVP,lvp,Natural oak,#b8936a,Matte,48,7,6.5,20,carton,,floating,3.50,Regional distributor,in_stock,3
+LAM-GR-8,Sample Mills,Gray Ridge Laminate,laminate,Driftwood gray,#9b9286,Embossed,48,8,12,20,carton,,floating,2.75,Regional distributor,in_stock,5
+EH-EO-75,Sample Hardwoods,European Oak Engineered,engineered_hardwood,Natural oak,#c29a6b,Matte lacquer,72,7.5,14,20,carton,,floating|glue_down|nail_down,6.50,Hardwood supply,in_stock,10
+EH-DW-5,Sample Hardwoods,Dark Walnut Engineered,engineered_hardwood,Dark walnut,#5a3d2b,Satin,60,5,14,20,carton,,glue_down|nail_down,6.50,Hardwood supply,backorder,21
+SH-WO-3,Sample Hardwoods,White Oak Solid,solid_hardwood,White oak,#d0b48c,Oil,84,3.25,19,20,carton,,nail_down,8.50,Hardwood supply,in_stock,14
+PT-CA-24,Sample Tile,Calacatta-look Porcelain,porcelain_tile,White marble look,#e8e4de,Polished,24,24,10,16,box,,thinset,5.00,Tile depot,in_stock,7
+NS-TR-18,Sample Stone,Travertine 18x18,natural_stone,Ivory travertine,#d8c7a3,Honed,18,18,12,10,box,,thinset,12.00,Stone yard,in_stock,14

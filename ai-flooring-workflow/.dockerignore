@@ -1,0 +1,16 @@
+**/__pycache__
+*.egg-info
+.env
+.env.*
+/data/
+tests/
+infrastructure/
+deploy/
+docs/
+security/
+monitoring/
+database/
+*.db
+.pytest_cache
+.ruff_cache
+mobile/

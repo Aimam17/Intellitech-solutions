@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FloorFlow: contractor command center</title>
+<style>
+:root{--ink:#1f2421;--muted:#5d655f;--line:#d8ddd8;--bg:#f5f6f3;--card:#fff;--accent:#2f5d46;--accent2:#b5793a;--ok:#1d7a46;--warn:#9a5b00;--bad:#b42318;--focus:#ffbf47}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+a{color:var(--accent)}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
+header{display:flex;gap:12px;align-items:center;padding:10px 18px;background:var(--accent);color:#fff;flex-wrap:wrap}
+header h1{font-size:17px;margin:0 12px 0 0}header label{color:#e6efe9}header .tag{background:#e6efe9;color:var(--accent);font-weight:600}
+select,input,textarea,button{font:inherit}select,input,textarea{border:1px solid #8a948c;border-radius:6px;padding:6px 8px;background:#fff;color:var(--ink)}
+button{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
+button.secondary{background:#fff;color:var(--accent)}button.warn{background:var(--accent2);border-color:var(--accent2)}button:disabled{opacity:.5;cursor:default}
+nav[role=tablist]{display:flex;gap:2px;padding:0 18px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{background:none;color:var(--muted);border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 12px;white-space:nowrap}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+main{padding:18px;max-width:1320px;margin:0 auto}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.two{display:grid;gap:14px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}@media(max-width:900px){.two{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}.card h2,.card h3{margin:0 0 8px;font-size:16px}
+.kpi b{display:block;font-size:24px}.kpi span{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:600}td.num,th.num{text-align:right}.muted{color:var(--muted)}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#edf2ee;margin:1px}
+.tag.warn{background:#fff4e0;color:var(--warn)}.tag.bad{background:#fde8e7;color:var(--bad)}.tag.ok{background:#e5f4ea;color:var(--ok)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}label{display:block;font-size:13px;color:var(--muted);margin:6px 0 2px}
+.note{font-size:13px;color:var(--muted)}img.photo{max-width:100%;border-radius:6px;border:1px solid var(--line)}
+#toast{position:fixed;bottom:16px;right:16px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:8px;display:none;max-width:420px}
+#editor{width:100%;height:440px;background:#fbfbf8;border:1px solid var(--line);border-radius:8px;touch-action:none}
+#editor .room{fill:rgba(47,93,70,.12);stroke:var(--accent);stroke-width:.12}#editor .room.sel{fill:rgba(181,121,58,.18);stroke:var(--accent2)}
+#editor .excl{fill:#cfcfcf;stroke:#777;stroke-width:.06}#editor .zone{fill:rgba(181,121,58,.2);stroke:var(--accent2);stroke-dasharray:.3 .2;stroke-width:.06}
+#editor .v{fill:#fff;stroke:var(--accent2);stroke-width:.08;cursor:grab}#editor text{font-size:.7px;fill:var(--ink)}
+#viewer3d{width:100%;height:420px;border:1px solid var(--line);border-radius:8px;background:#eee}
+textarea.code{font:12px/1.4 ui-monospace,monospace;width:100%;min-height:180px}
+.agents{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.agent{border:1px solid var(--line);border-radius:8px;padding:8px;font-size:13px}
+.state-working{color:var(--accent)}.state-attention,.state-paused{color:var(--bad)}.state-queued{color:var(--warn)}.state-idle{color:var(--muted)}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <h1 id="brand">FloorFlow</h1>
+  <label class="row" style="margin:0">Company <select id="company" aria-label="Company"></select></label>
+  <span id="role" class="tag"></span><span style="flex:1"></span>
+  <label class="row" style="margin:0" id="devwrap" hidden>Dev sign-in <input id="devemail" size="26" placeholder="estimator@company.example"></label>
+</header>
+<nav role="tablist" aria-label="Sections">
+  <button role="tab" data-tab="dash" aria-selected="true">Command center</button>
+  <button role="tab" data-tab="projects">Projects</button>
+  <button role="tab" data-tab="leads">Leads</button>
+  <button role="tab" data-tab="catalog">Catalog</button>
+  <button role="tab" data-tab="rates">Rate cards</button>
+  <button role="tab" data-tab="crm">Crews &amp; schedule</button>
+  <button role="tab" data-tab="settings">Company</button>
+</nav>
+<main id="main" tabindex="-1"><div id="view" aria-live="polite"></div></main>
+<div id="toast" role="status"></div>
+<script type="module">
+const $=s=>document.querySelector(s);let CO=null,TAB="dash",ME=null,PROJECT=null,CATALOG=[];
+const dev=()=>{try{return localStorage.getItem("devEmail")||""}catch(_){return ""}};
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=v=>v==null?"–":"$"+Number(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=v=>v==null?"–":`${Math.round(v*1000)/10}%`;
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)}
+function headers(){const h={};if(dev())h["X-User-Email"]=dev();return h}
+async function api(path,opts={}){const h=Object.assign(headers(),opts.headers||{});
+  if(opts.json){h["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+  const r=await fetch(path,Object.assign({},opts,{headers:h}));
+  if(!r.ok){let d="";try{d=(await r.json()).detail}catch(_){};throw new Error(typeof d==="string"?d:JSON.stringify(d||r.status))}
+  return (r.headers.get("content-type")||"").includes("json")?r.json():r}
+const T=p=>`/tenants/${CO}${p}`;
+async function blobURL(path){const r=await api(path);return URL.createObjectURL(await r.blob())}
+async function openFile(path){const u=await blobURL(path);window.open(u,"_blank","noopener")}
+async function run(fn){try{await fn()}catch(e){toast(e.message)}}
+const role=()=>ME?.memberships.find(m=>m.tenant_id===CO)?.role||"";
+const RANK={installer:0,estimator:1,manager:2,owner:3};const can=r=>RANK[role()]>=RANK[r];
+
+// ------------------------------------------------------------------ command center
+async function dash(){const d=await api(T("/command-center"));const k=d.kpis;
+ const kp=k?`<div class="grid">${[["Booked revenue",money(k.booked_revenue)],["Active projects",k.active_projects],["New leads",k.new_leads],
+  ["Outstanding proposals",`${money(k.outstanding_proposals)} (${k.outstanding_count})`],["Proposal conversion",pct(k.proposal_conversion)],
+  ["Estimated gross margin",pct(k.estimated_gross_margin)],["Actual gross margin",pct(k.actual_gross_margin)]]
+  .map(([a,b])=>`<div class="card kpi"><b>${esc(b)}</b><span>${a}</span></div>`).join("")}</div>
+  ${k.funnel?`<div class="card"><h2>Pipeline</h2><div class="row">${Object.entries(k.funnel).map(([s,n])=>`<span class="tag">${esc(s)}: ${n}</span>`).join("")}</div></div>`:""}`
+  :`<div class="card note">Add the CRM module for revenue, margin and pipeline figures.</div>`;
+ $("#view").innerHTML=`${kp}<div class="two"><div><div class="card"><h2>Projects</h2>${projTable(d.projects)}</div>
+  <div class="card"><h2>AI agents</h2><div class="agents">${d.agents.map(a=>`<div class="agent"><b>${esc(a.title)}</b>
+   <div class="state-${a.state}">${esc(a.state)}</div><div class="muted">${Object.entries(a.jobs).map(([s,n])=>`${s} ${n}`).join(", ")||"no jobs yet"}</div></div>`).join("")}</div></div></div>
+  <div><div class="card"><h2>Approvals</h2>${d.approvals.length?d.approvals.map(a=>`<div style="margin-bottom:8px"><b>${esc(a.summary)}</b>
+   <div class="note">needs ${esc(a.required_role)} · requested by ${esc(a.requested_by)}</div>
+   ${can(a.required_role)?`<div class="row"><button data-ap="${a.id}" data-ok="1">Approve</button><button class="secondary" data-ap="${a.id}" data-ok="0">Reject</button></div>`:""}</div>`).join(""):"<p class=muted>Nothing waiting.</p>"}</div>
+  <div class="card"><h2>Notifications</h2>${d.notifications.length?d.notifications.map(n=>`<div class="row" style="justify-content:space-between"><span>${esc(n.title)}</span>
+   <button class="secondary" data-dis="${n.id}">Dismiss</button></div>`).join(""):"<p class=muted>None.</p>"}</div></div></div>`;
+ document.querySelectorAll("[data-ap]").forEach(b=>b.onclick=()=>run(async()=>{const note=b.dataset.ok==="1"?"":prompt("Reason for rejecting")||"";
+  await api(T(`/approvals/${b.dataset.ap}`),{method:"POST",json:{approve:b.dataset.ok==="1",note}});toast("Recorded");dash()}));
+ document.querySelectorAll("[data-dis]").forEach(b=>b.onclick=()=>run(async()=>{await api(T(`/notifications/${b.dataset.dis}/dismiss`),{method:"POST"});dash()}));
+ bindProjectLinks()}
+function projTable(rows){return rows.length?`<table><thead><tr><th>Project</th><th>Status</th><th>Source</th><th class="num">Proposal value</th></tr></thead><tbody>
+ ${rows.map(p=>`<tr><td><a href="#" data-proj="${p.project_id}">${esc(p.title)}</a></td><td><span class="tag">${esc(p.status)}</span></td><td>${esc(p.source||"")}</td>
+ <td class="num">${p.value?money(p.value):"–"}</td></tr>`).join("")}</tbody></table>`:"<p class=muted>No projects yet.</p>"}
+function bindProjectLinks(){document.querySelectorAll("[data-proj]").forEach(a=>a.onclick=e=>{e.preventDefault();PROJECT=a.dataset.proj;select("projects")})}
+
+// ------------------------------------------------------------------ projects
+async function projects(){if(PROJECT)return project(PROJECT);const rows=await api(T("/projects"));
+ $("#view").innerHTML=`<div class="two"><div class="card"><h2>Projects</h2>${projTable(rows)}</div>
+ <form class="card" id="np"><h2>New project</h2><label>Title<input name="title" required></label><label>Customer name<input name="customer_name"></label>
+ <label>Customer email<input name="customer_email" type="email"></label><label>Phone<input name="customer_phone"></label><label>Address<input name="address"></label>
+ <label>ZIP<input name="zip" pattern="\\d{5}"></label><label>Scope<textarea name="scope" rows="3"></textarea></label><p><button>Create</button></p></form></div>`;
+ bindProjectLinks();
+ $("#np").onsubmit=e=>{e.preventDefault();run(async()=>{const f=Object.fromEntries(new FormData(e.target));for(const k in f)if(!f[k])delete f[k];
+  PROJECT=(await api(T("/projects"),{method:"POST",json:f})).id;projects()})}}
+
+let MODEL=null,ROOMS=[],SEL=0;
+async function project(id){const p=await api(T(`/projects/${id}`));CATALOG=CATALOG.length?CATALOG:await api(T("/catalog"));
+ const latest=p.models[0];MODEL=latest?await api(T(`/models/${latest.id}`)):null;ROOMS=MODEL?JSON.parse(JSON.stringify(MODEL.rooms)):[];SEL=0;
+ $("#view").innerHTML=`<p><a href="#" id="back">← All projects</a></p>
+ <div class="card"><h2>${esc(p.title)} <span class="tag">${esc(p.stage)}</span>${p.shared?` <span class="tag warn">shared by homeowner: ${esc((p.scopes||[]).join(", "))}</span>`:""}</h2>
+  <div class="row muted">${p.customer_name?esc(p.customer_name):"Contact not shared"} ${p.customer_email?"· "+esc(p.customer_email):""} ${p.customer_phone?"· "+esc(p.customer_phone):""}
+  ${p.address?"· "+esc(p.address):""} ${p.zip?"· ZIP "+esc(p.zip):""}</div>${p.scope?`<p>${esc(p.scope)}</p>`:""}</div>
+ <div class="two"><div>
+  <div class="card"><h2>Room model ${latest?`v${latest.version} <span class="tag ${latest.scale_status==="verified"?"ok":"warn"}">${esc(latest.scale_status)}</span>`:""}</h2>
+   <p class="note">Drag corners to correct dimensions (feet). Areas, baseboards and quantities are computed from this geometry, never estimated by AI.</p>
+   <svg id="editor" role="img" aria-label="Room editor"></svg>
+   <div class="row" style="margin-top:6px"><select id="roomsel" aria-label="Room"></select><button class="secondary" id="addroom">Add room</button>
+    <button class="secondary" id="addexcl">Add exclusion</button><button class="secondary" id="adddoor">Add doorway</button>
+    <label class="row" style="margin:0">Existing floor <select id="exist">${["unknown","carpet","hardwood","tile","vinyl","laminate","none","concrete"].map(x=>`<option>${x}</option>`).join("")}</select></label></div>
+   <details style="margin-top:8px"><summary>Edit as JSON (zones, stairs, transitions)</summary><textarea class="code" id="json"></textarea><button class="secondary" id="applyjson">Apply</button></details>
+   <div id="metrics" class="note" style="margin-top:6px"></div>
+   <div class="row" style="margin-top:8px">${can("estimator")?`<button id="savemodel">Save as new version</button>`:""}
+    ${latest&&can("estimator")?`<button class="secondary" id="reviewmodel">Mark reviewed</button>`:""}
+    ${latest?`<button class="secondary" id="takeoff">Takeoff (SVG)</button><button class="secondary" id="gltf">Download 3D (glTF)</button><button class="secondary" id="view3d">View in 3D</button>`:""}</div>
+   ${latest?.flags?.length?`<div style="margin-top:8px">${latest.flags.map(f=>`<span class="tag warn">${esc(f)}</span>`).join(" ")}</div>`:""}</div>
+  <div class="card" id="v3wrap" hidden><h2>3D model</h2><div id="viewer3d"></div><p class="note">Illustrative. Drag to orbit, scroll to zoom.</p></div>
+  ${latest&&can("estimator")?`<form class="card" id="verify"><h2>Site verification</h2><p class="note">Measured floor area per room. Within ${pct(0.05)} of the model, the model becomes verified; beyond it, correct the model and verify the new version.</p>
+   ${MODEL.metrics.rooms.map(r=>`<label>${esc(r.name)} (model ${r.net_sqft.toFixed(1)} sq ft)<input name="room_${esc(r.id)}" type="number" step="0.1" required></label>`).join("")}
+   <label>Method<select name="method"><option>laser</option><option>tape</option><option>site_scan</option></select></label>
+   <label>Moisture (%)<input name="moisture_pct" type="number" step="0.1"></label><label>Subfloor<input name="subfloor" placeholder="plywood, sound"></label>
+   <label>Leveling<input name="leveling" placeholder="none needed"></label><p><button>Record verification</button></p></form>`:""}
+ </div><div>
+  <div class="card"><h2>Captures</h2><div id="caps">${p.captures.map(c=>`<div style="margin-bottom:10px"><b>${esc(c.room_name||c.kind)}</b> <span class="tag">${esc(c.kind)}</span>
+   <span class="tag ${c.status==="analyzed"?"ok":"warn"}">${esc(c.status)}</span>${c.kind==="photo"?`<img class="photo" data-img="${c.id}" alt="Room photo">`:""}
+   ${c.analysis?.needs_input?`<div class="note">${esc(c.analysis.needs_input)}</div>`:""}</div>`).join("")||"<p class=muted>No captures.</p>"}</div>
+   ${can("estimator")?`<form id="up" class="row"><input type="file" name="file" required aria-label="Capture file"><select name="kind" aria-label="Kind"><option value="">auto</option>
+   <option value="photo">photo</option><option value="floor_plan">floor plan</option><option value="roomplan">RoomPlan JSON</option><option value="point_cloud">point cloud (PLY)</option><option value="video">video</option></select>
+   <input name="room_name" placeholder="room" size="10"><button>Upload</button></form>`:""}</div>
+  <div class="card"><h2>Design options</h2>${p.designs.map(d=>`<div><b>${esc(d.name)}</b> ${d.favorite?"★":""} <span class="note">${d.selections.length} selections</span>
+   ${p.captures.filter(c=>c.kind==="photo").map(c=>`<img class="photo" data-prev="${d.id}/${c.id}" alt="Preview of ${esc(d.name)}">`).join("")}</div>`).join("")||"<p class=muted>None yet.</p>"}
+   ${latest&&can("estimator")?`<form id="design"><label>Name<input name="name" value="Option ${p.designs.length+1}" required></label>
+   ${MODEL.rooms.map(r=>`<label>${esc(r.name)}<span class="row"><select name="p_${esc(r.id)}">${CATALOG.map(x=>`<option value="${x.id}">${esc(x.name)} (${esc(x.category)})</option>`).join("")}</select>
+   <select name="pat_${esc(r.id)}">${["straight","diagonal","herringbone","chevron","brick"].map(x=>`<option>${x}</option>`).join("")}</select></span></label>`).join("")}
+   <p><button>Render option</button></p></form>`:""}</div>
+  <div class="card"><h2>Estimates</h2>${p.estimates.map(e=>`<div style="margin-bottom:8px"><b>${money(e.total)}</b> <span class="tag">${esc(e.status)}</span>
+   <div class="row">${e.flags.map(f=>`<span class="tag warn">${esc(f)}</span>`).join("")}</div>
+   <div class="row"><button class="secondary" data-est="${e.id}">Line items</button>${can("estimator")&&!e.reviewed_at?`<button class="secondary" data-rev="${e.id}">Mark reviewed</button>`:""}
+   ${can("manager")&&e.reviewed_at&&e.status!=="final"?`<button data-sign="${e.id}">Sign off (final)</button>`:""}
+   ${can("estimator")?`<button class="secondary" data-draft="${e.id}" data-kind="preliminary">Preliminary proposal</button>`:""}
+   ${can("estimator")&&e.status==="final"?`<button data-draft="${e.id}" data-kind="final">Final proposal</button>`:""}</div></div>`).join("")||"<p class=muted>None yet.</p>"}
+   ${latest&&p.designs.length&&can("estimator")?`<form id="estimate"><label>Design<select name="design">${p.designs.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select></label>
+   <label>Rate card<select name="card" id="cardsel"></select></label><label class="row"><input type="checkbox" name="removal" checked> Removal</label>
+   <label class="row"><input type="checkbox" name="underlayment" checked> Underlayment</label><label>Discount %<input name="discount_pct" type="number" min="0" max="50" step="0.5" value="0"></label>
+   <p><button>Compute estimate</button></p></form>`:""}<div id="lines"></div></div>
+  <div class="card"><h2>Proposals</h2>${p.proposals.map(x=>`<div class="row"><b>${esc(x.number)}</b><span class="tag">${esc(x.kind)}</span><span class="tag">${esc(x.status)}</span>
+   ${x.status!=="rendering"?`<button class="secondary" data-pdf="${x.id}">PDF</button>`:""}${["draft","pending_approval"].includes(x.status)&&can("estimator")?`<button data-send="${x.id}">${can("manager")?"Approve &amp; send":"Request send"}</button>`:""}</div>`).join("")||"<p class=muted>None yet.</p>"}</div>
+  <form class="card" id="note"><h2>Notes &amp; messages</h2><textarea name="body" rows="2" style="width:100%" required></textarea><p class="row"><button>Log note</button>
+   <button class="secondary" type="button" id="draftmsg">Draft follow-up (approval before sending)</button></p></form>
+ </div></div>`;
+ $("#back").onclick=e=>{e.preventDefault();PROJECT=null;projects()};
+ for(const img of document.querySelectorAll("[data-img]"))blobURL(T(`/captures/${img.dataset.img}/image`)).then(u=>img.src=u).catch(()=>img.remove());
+ for(const img of document.querySelectorAll("[data-prev]")){const [d,c]=img.dataset.prev.split("/");blobURL(T(`/designs/${d}/previews/${c}`)).then(u=>img.src=u).catch(()=>img.replaceWith(Object.assign(document.createElement("div"),{className:"note",textContent:"Preview rendering…"})))}
+ setupEditor(id,latest);
+ $("#up")&&($("#up").onsubmit=e=>{e.preventDefault();run(async()=>{const fd=new FormData(e.target);if(!fd.get("kind"))fd.delete("kind");
+  await api(T(`/projects/${id}/captures`),{method:"POST",body:fd});toast("Uploaded: the agents are analyzing it");project(id)})});
+ $("#design")&&($("#design").onsubmit=e=>{e.preventDefault();run(async()=>{const f=Object.fromEntries(new FormData(e.target));
+  const selections=MODEL.rooms.map(r=>({room_id:r.id,product_id:f["p_"+r.id],pattern:f["pat_"+r.id]}));
+  await api(T(`/projects/${id}/designs`),{method:"POST",json:{name:f.name,selections}});toast("Rendering the option");setTimeout(()=>project(id),2500)})});
+ if($("#cardsel")){const cards=(await api(T("/rate-cards"))).cards;$("#cardsel").innerHTML=cards.map(c=>`<option value="${c.id}">${esc(c.name)} v${c.version}</option>`).join("")+`<option value="">example rates (not for proposals)</option>`}
+ $("#estimate")&&($("#estimate").onsubmit=e=>{e.preventDefault();run(async()=>{const f=new FormData(e.target);
+  await api(T(`/projects/${id}/estimates`),{method:"POST",json:{room_model_id:latest.id,design_option_id:f.get("design"),rate_card_id:f.get("card")||null,
+   options:{removal:!!f.get("removal"),underlayment:!!f.get("underlayment"),discount_pct:Number(f.get("discount_pct")||0)/100}}});toast("Computing");setTimeout(()=>project(id),2000)})});
+ document.querySelectorAll("[data-est]").forEach(b=>b.onclick=()=>run(async()=>{const e=await api(T(`/estimates/${b.dataset.est}`));
+  $("#lines").innerHTML=`<table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>
+  ${e.line_items.map(l=>`<tr><td>${esc(l.label)}</td><td class="num">${esc(l.quantity)} ${esc(l.unit)}</td><td class="num">${l.rate==null?"–":money(l.rate)}</td><td class="num">${money(l.amount)}</td></tr>`).join("")}
+  ${Object.entries(e.totals).filter(([k])=>["direct_subtotal","overhead","markup","discount","tax","total"].includes(k)).map(([k,v])=>`<tr><th colspan="3">${esc(k.replace("_"," "))}</th><td class="num">${money(v)}</td></tr>`).join("")}</tbody></table>`}));
+ document.querySelectorAll("[data-rev]").forEach(b=>b.onclick=()=>run(async()=>{await api(T(`/estimates/${b.dataset.rev}/review`),{method:"POST"});project(id)}));
+ document.querySelectorAll("[data-sign]").forEach(b=>b.onclick=()=>run(async()=>{await api(T(`/estimates/${b.dataset.sign}/signoff`),{method:"POST"});toast("Signed off");project(id)}));
+ document.querySelectorAll("[data-draft]").forEach(b=>b.onclick=()=>run(async()=>{await api(T(`/estimates/${b.dataset.draft}/proposals`),{method:"POST",json:{kind:b.dataset.kind}});toast("Drafting the proposal");setTimeout(()=>project(id),2500)}));
+ document.querySelectorAll("[data-pdf]").forEach(b=>b.onclick=()=>run(()=>openFile(T(`/proposals/${b.dataset.pdf}/pdf`))));
+ document.querySelectorAll("[data-send]").forEach(b=>b.onclick=()=>run(async()=>{const r=await api(T(`/proposals/${b.dataset.send}/send`),{method:"POST"});toast(r.status==="sending"?"Approved and sending":"Sent to a manager for approval");project(id)}));
+ $("#verify")&&($("#verify").onsubmit=e=>{e.preventDefault();run(async()=>{const f=Object.fromEntries(new FormData(e.target));const rooms={};
+  for(const [k,v] of Object.entries(f))if(k.startsWith("room_"))rooms[k.slice(5)]=Number(v);
+  const r=await api(T(`/models/${latest.id}/verify`),{method:"POST",json:{method:f.method,rooms,conditions:{moisture_pct:f.moisture_pct?Number(f.moisture_pct):null,subfloor:f.subfloor,leveling:f.leveling}}});
+  toast(r.within_tolerance?`Verified (deviation ${pct(r.deviation.deviation)})`:`Deviation ${pct(r.deviation.deviation)}: ${r.next}`);project(id)})});
+ $("#note").onsubmit=e=>{e.preventDefault();run(async()=>{await api(T(`/projects/${id}/communications`),{method:"POST",json:{body:new FormData(e.target).get("body")}});toast("Logged");e.target.reset()})};
+ $("#draftmsg").onclick=()=>run(async()=>{await api(T(`/projects/${id}/messages/draft`),{method:"POST",json:{purpose:"follow_up"}});toast("Drafting: it waits in Approvals")});
+ $("#reviewmodel")&&($("#reviewmodel").onclick=()=>run(async()=>{await api(T(`/models/${latest.id}/review`),{method:"POST"});toast("Model reviewed")}));
+ $("#takeoff")&&($("#takeoff").onclick=()=>run(()=>openFile(T(`/models/${latest.id}/takeoff.svg`))));
+ $("#gltf")&&($("#gltf").onclick=()=>run(async()=>{const u=await blobURL(T(`/models/${latest.id}/model.gltf`));Object.assign(document.createElement("a"),{href:u,download:`room-model-v${latest.version}.gltf`}).click()}));
+ $("#view3d")&&($("#view3d").onclick=()=>run(async()=>{$("#v3wrap").hidden=false;const {mountViewer}=await import("/static/viewer.js");
+  const d=p.designs[p.designs.length-1];await mountViewer($("#viewer3d"),T(`/models/${latest.id}/model.gltf`)+(d?`?design_option_id=${d.id}`:""),headers())}))}
+
+// ---- 2D editor (SVG, feet; y grows downward on screen as in the takeoff drawing)
+function setupEditor(id,latest){const svg=$("#editor");if(!svg)return;
+ const sel=$("#roomsel");
+ function bounds(){const pts=ROOMS.flatMap(r=>r.polygon);if(!pts.length)return[0,0,20,16];const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  return[Math.min(...xs)-2,Math.min(...ys)-2,Math.max(...xs)-Math.min(...xs)+4,Math.max(...ys)-Math.min(...ys)+4]}
+ const area=poly=>Math.abs(poly.reduce((s,[x,y],i)=>{const [x2,y2]=poly[(i+1)%poly.length];return s+x*y2-x2*y},0))/2;
+ function draw(){svg.setAttribute("viewBox",bounds().join(" "));
+  svg.innerHTML=ROOMS.map((r,i)=>`<polygon class="room ${i===SEL?"sel":""}" data-r="${i}" points="${r.polygon.map(p=>p.join(",")).join(" ")}"/>
+   ${(r.exclusions||[]).map(x=>`<polygon class="excl" points="${x.polygon.map(p=>p.join(",")).join(" ")}"/>`).join("")}
+   ${(r.zones||[]).map(z=>`<polygon class="zone" points="${z.polygon.map(p=>p.join(",")).join(" ")}"/>`).join("")}
+   <text x="${r.polygon.reduce((s,p)=>s+p[0],0)/r.polygon.length}" y="${r.polygon.reduce((s,p)=>s+p[1],0)/r.polygon.length}" text-anchor="middle">${esc(r.name)} · ${(area(r.polygon)-(r.exclusions||[]).reduce((t,x)=>t+area(x.polygon),0)).toFixed(1)} ft²</text>`).join("")
+   +(ROOMS[SEL]?ROOMS[SEL].polygon.map((p,j)=>`<circle class="v" data-v="${j}" cx="${p[0]}" cy="${p[1]}" r=".35"><title>${p[0].toFixed(2)}, ${p[1].toFixed(2)} ft</title></circle>`).join(""):"");
+  sel.innerHTML=ROOMS.map((r,i)=>`<option value="${i}" ${i===SEL?"selected":""}>${esc(r.name)}</option>`).join("");
+  if(ROOMS[SEL])$("#exist").value=ROOMS[SEL].existing_floor||"unknown";
+  $("#json").value=JSON.stringify(ROOMS,null,1);
+  const gross=ROOMS.reduce((s,r)=>s+area(r.polygon)-(r.exclusions||[]).reduce((t,x)=>t+area(x.polygon),0),0);
+  $("#metrics").textContent=`Net floor area in this draft: ${gross.toFixed(1)} sq ft (the server recomputes everything on save).`}
+ let drag=null;
+ const pt=e=>{const m=svg.getScreenCTM().inverse();const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m);return[Math.round(p.x*12)/12,Math.round(p.y*12)/12]};
+ svg.onpointerdown=e=>{if(e.target.dataset.v!=null){drag=+e.target.dataset.v;svg.setPointerCapture(e.pointerId)}else if(e.target.dataset.r!=null){SEL=+e.target.dataset.r;draw()}};
+ svg.onpointermove=e=>{if(drag==null)return;ROOMS[SEL].polygon[drag]=pt(e);draw()};
+ svg.onpointerup=()=>{drag=null};
+ sel.onchange=()=>{SEL=+sel.value;draw()};
+ $("#exist").onchange=e=>{if(ROOMS[SEL]){ROOMS[SEL].existing_floor=e.target.value}};
+ $("#addroom").onclick=()=>{const name=prompt("Room name","Bedroom");if(!name)return;const w=+prompt("Width (ft)","12"),d=+prompt("Depth (ft)","12");if(!(w>0&&d>0))return;
+  const [x0,y0,bw]=bounds();const x=ROOMS.length?x0+bw:0;ROOMS.push({id:"r"+Date.now().toString(36),name,polygon:[[x,0],[x+w,0],[x+w,d],[x,d]],doorways:[{width_ft:3,transition:true}],existing_floor:"unknown"});SEL=ROOMS.length-1;draw()};
+ $("#addexcl").onclick=()=>{const r=ROOMS[SEL];if(!r)return;const name=prompt("Exclusion (island, cabinets, hearth)","island");if(!name)return;
+  const w=+prompt("Width (ft)","4"),d=+prompt("Depth (ft)","3");const cx=r.polygon.reduce((s,p)=>s+p[0],0)/r.polygon.length,cy=r.polygon.reduce((s,p)=>s+p[1],0)/r.polygon.length;
+  (r.exclusions=r.exclusions||[]).push({name,polygon:[[cx-w/2,cy-d/2],[cx+w/2,cy-d/2],[cx+w/2,cy+d/2],[cx-w/2,cy+d/2]]});draw()};
+ $("#adddoor").onclick=()=>{const r=ROOMS[SEL];if(!r)return;const w=+prompt("Doorway width (ft)","3");if(!(w>0))return;(r.doorways=r.doorways||[]).push({width_ft:w,transition:confirm("Transition strip at this doorway?")});toast("Doorway added");draw()};
+ $("#applyjson").onclick=()=>{try{ROOMS=JSON.parse($("#json").value);SEL=0;draw()}catch(e){toast("JSON: "+e.message)}};
+ $("#savemodel")&&($("#savemodel").onclick=()=>run(async()=>{const m=await api(T(`/projects/${id}/models`),{method:"POST",json:{rooms:ROOMS}});toast(`Saved v${m.version}: ${m.area.toFixed(1)} sq ft`);project(id)}));
+ draw()}
+
+// ------------------------------------------------------------------ leads, catalog, rates, CRM, settings
+async function leads(){const rows=await api(T("/leads"));
+ $("#view").innerHTML=`<div class="card"><h2>Leads</h2><p class="note">Homeowners chose to share these projects with you. Answer within a day; contact details are visible only where the homeowner shared them.</p>
+ ${rows.length?`<table><thead><tr><th>Project</th><th>Area</th><th>Budget</th><th>Preferences</th><th>Status</th><th>Fee</th></tr></thead><tbody>${rows.map(l=>`<tr>
+ <td><a href="#" data-proj="${l.project.id}">${esc(l.project.title)}</a><div class="note">${esc(l.source)} · ${esc(l.created_at.slice(0,10))}</div></td><td>ZIP ${esc(l.project.zip3)}xx</td>
+ <td>${l.project.budget_min?money(l.project.budget_min)+"–"+money(l.project.budget_max):"–"}</td><td>${esc((l.project.preferences?.categories||[]).join(", "))}</td>
+ <td><select data-lead="${l.id}">${["new","contacted","site_visit","proposal","won","lost","declined"].map(s=>`<option ${s===l.status?"selected":""}>${s}</option>`).join("")}</select></td>
+ <td>${l.fee?money(l.fee):"–"}</td></tr>`).join("")}</tbody></table>`:"<p class=muted>No leads yet.</p>"}</div>`;
+ bindProjectLinks();document.querySelectorAll("[data-lead]").forEach(s=>s.onchange=()=>run(async()=>{await api(T(`/leads/${s.dataset.lead}`),{method:"PATCH",json:{status:s.value}});toast("Updated")}))}
+async function catalog(){CATALOG=await api(T("/catalog"));
+ $("#view").innerHTML=`<div class="card"><h2>Product catalog</h2><p class="note">Prices are revisions: imports never overwrite a price an estimate used. Changes above 10% wait for a manager. Textures show in the visualizer only when the manufacturer's permission is recorded.</p>
+ <table><thead><tr><th>SKU</th><th>Product</th><th>Category</th><th>Size</th><th class="num">Material $/sq ft</th><th>Availability</th><th>Texture</th></tr></thead><tbody>${CATALOG.map(p=>`<tr>
+ <td>${esc(p.sku)}</td><td><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${esc(p.color_hex||"#ccc")}"></span> ${esc(p.manufacturer)} ${esc(p.name)}</td><td>${esc(p.category)}</td>
+ <td>${p.length_in?`${p.length_in} × ${p.width_in} in`:""}</td><td class="num">${p.price?money(p.price.material_cost_sqft):"–"}</td><td>${esc(p.price?.availability||"")}</td>
+ <td>${p.texture_authorized?'<span class="tag ok">authorized</span>':p.textures?.albedo?'<span class="tag warn">not authorized</span>':"stand-in"}
+ ${can("manager")?`<button class="secondary" data-tex="${p.id}">Upload</button>`:""}</td></tr>`).join("")}</tbody></table></div>
+ ${can("manager")?`<form class="card" id="imp"><h2>Import CSV</h2><p class="note">Columns: sku, manufacturer, name, category, color, color_hex, finish, length_in, width_in, thickness_mm, coverage_sqft, unit, waste, install_methods, material_cost_sqft, supplier, availability, lead_time_days</p>
+ <input type="file" name="file" accept=".csv" required aria-label="Catalog CSV"> <button>Import</button></form>`:""}`;
+ $("#imp")&&($("#imp").onsubmit=e=>{e.preventDefault();run(async()=>{await api(T("/catalog/import"),{method:"POST",body:new FormData(e.target)});toast("Importing; price changes above the threshold go to Approvals");setTimeout(catalog,2000)})});
+ document.querySelectorAll("[data-tex]").forEach(b=>b.onclick=()=>{const inp=Object.assign(document.createElement("input"),{type:"file",accept:"image/*"});
+  inp.onchange=()=>run(async()=>{const fd=new FormData();fd.append("file",inp.files[0]);const auth=confirm("Has the manufacturer authorized this texture for visualization?");
+   fd.append("authorized",auth);fd.append("source",prompt("Source / permission reference","manufacturer asset portal")||"unspecified");fd.append("tile_ft",prompt("Texture width in feet","4")||"4");
+   await api(T(`/catalog/${b.dataset.tex}/texture`),{method:"POST",body:fd});toast("Texture saved");catalog()});inp.click()})}
+async function rates(){const d=await api(T("/rate-cards"));const cur=d.cards[0];
+ $("#view").innerHTML=`<div class="card"><h2>Rate cards</h2><p class="note">${esc(d.note)} Estimates keep the version they used.</p>
+ ${d.cards.map(c=>`<span class="tag ok">${esc(c.name)} v${c.version}</span>`).join(" ")||"<p class=muted>No rate card yet: estimates use the example rates and are flagged.</p>"}</div>
+ ${can("manager")?`<form class="card" id="rc"><h2>${cur?"New version":"Create"}</h2><label>Name<input name="name" value="${esc(cur?.name||"Standard")}" required></label>
+ <label>Market<input name="market" value="${esc(cur?.market||"")}"></label><label>Rates (JSON; anything omitted uses the example defaults)</label>
+ <textarea class="code" name="rates">${esc(JSON.stringify(cur?.rates||d.defaults,null,1))}</textarea><p><button>Save version</button></p></form>`:""}`;
+ $("#rc")&&($("#rc").onsubmit=e=>{e.preventDefault();run(async()=>{const f=Object.fromEntries(new FormData(e.target));
+  await api(T("/rate-cards"),{method:"POST",json:{name:f.name,market:f.market||null,rates:JSON.parse(f.rates)}});toast("Saved");rates()})})}
+async function crm(){$("#view").innerHTML=`<form class="card" id="crew"><h2>Crews</h2><p class="note">Installation dates come from the accepted proposal's installed area and the crew's daily rate; double booking is refused.</p>
+ <div class="row"><input name="name" placeholder="Crew name" required><label class="row" style="margin:0">sq ft/day <input name="sqft_per_day" type="number" value="500" min="50"></label><button>Add crew</button></div></form>
+ <div class="card note">Schedule installations, reserve materials, track invoices and job costs from each accepted project (Projects tab).</div>`;
+ $("#crew").onsubmit=e=>{e.preventDefault();run(async()=>{const f=Object.fromEntries(new FormData(e.target));await api(T("/crews"),{method:"POST",json:{name:f.name,sqft_per_day:Number(f.sqft_per_day)}});toast("Crew added");e.target.reset()})}}
+async function settings(){const c=await api(T(""));const gates=can("owner")?await api(T("/pilot/launch-gates")).catch(()=>null):null;
+ $("#view").innerHTML=`<div class="two"><div><div class="card"><h2>${esc(c.branding?.display_name||c.name)}</h2>
+ <p>Modules: ${(c.modules||[]).map(m=>`<span class="tag ok">${esc(m)}</span>`).join(" ")||"none"} ${c.verified_at?'<span class="tag ok">verified</span>':'<span class="tag warn">not verified</span>'}</p>
+ <p class="note">Service area: ${esc((c.service_area?.zips||[]).join(", "))} ${esc((c.service_area?.zip3||[]).map(z=>z+"xx").join(", "))}</p>
+ <table>${Object.entries(c.module_catalog).map(([k,m])=>`<tr><td>${esc(m.label)}</td><td>${esc(m.price)}</td></tr>`).join("")}</table>
+ <p class="note">Module prices are the overview's proposed list prices.</p></div>
+ ${can("manager")?`<form class="card" id="mem"><h2>Team</h2><div class="row"><input name="email" type="email" placeholder="email" required>
+ <select name="role">${["installer","estimator","manager","owner"].map(r=>`<option>${r}</option>`).join("")}</select><button>Add / update</button></div><div id="members"></div></form>`:""}</div>
+ <div>${gates?`<div class="card"><h2>Launch gates</h2><p class="note">Before going live: measured accuracy against verified jobs, quote accuracy against actual costs, authorized product assets and reviews.</p>
+ ${gates.gates.map(g=>`<div class="row"><span class="tag ${g.ok?"ok":"warn"}">${g.ok?"pass":"open"}</span> ${esc(g.gate.replaceAll("_"," "))} <span class="note">${esc(g.detail&&typeof g.detail==="object"?JSON.stringify(g.detail):g.detail??"")}</span></div>`).join("")}</div>`:""}
+ ${can("owner")&&(c.modules||[]).includes("white_label")?`<form class="card" id="wid"><h2>White-label visualizer</h2><label>Allowed sites (one https origin per line)</label>
+ <textarea name="origins" rows="3" style="width:100%">${esc((c.allowed_origins||[]).join("\n"))}</textarea><p><button>Save &amp; get embed code</button></p><pre id="embed" style="white-space:pre-wrap"></pre></form>`:""}</div></div>`;
+ if($("#members")){const ms=await api(T("/members"));$("#members").innerHTML=`<table>${ms.map(m=>`<tr><td>${esc(m.email)}</td><td>${esc(m.role)}</td></tr>`).join("")}</table>`;
+  $("#mem").onsubmit=e=>{e.preventDefault();run(async()=>{await api(T("/members"),{method:"PUT",json:Object.fromEntries(new FormData(e.target))});toast("Saved");settings()})}}
+ $("#wid")&&($("#wid").onsubmit=e=>{e.preventDefault();run(async()=>{const origins=new FormData(e.target).get("origins").split(/\s+/).filter(Boolean);
+  const r=await api(T("/widget"),{method:"PUT",json:{allowed_origins:origins}});$("#embed").textContent=r.embed})})}
+
+// ------------------------------------------------------------------ shell
+const VIEWS={dash,projects,leads,catalog,rates,crm,settings};
+function select(tab){TAB=tab;document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===tab));run(VIEWS[tab])}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{if(b.dataset.tab==="projects")PROJECT=null;select(b.dataset.tab)});
+async function boot(){if(["localhost","127.0.0.1"].includes(location.hostname)){$("#devwrap").hidden=false;$("#devemail").value=dev();
+  $("#devemail").onchange=e=>{try{localStorage.setItem("devEmail",e.target.value)}catch(_){};boot()}}
+ try{ME=await api("/me")}catch(e){$("#view").innerHTML=`<div class="card">Sign in to continue. ${esc(e.message)}</div>`;return}
+ const co=ME.memberships.filter(m=>m.kind!=="consumer");if(!co.length){$("#view").innerHTML=`<div class="card">Your account is not a member of a flooring company yet.</div>`;return}
+ $("#company").innerHTML=co.map(m=>`<option value="${m.tenant_id}">${esc(m.name)}</option>`).join("");CO=CO&&co.some(m=>m.tenant_id===CO)?CO:co[0].tenant_id;$("#company").value=CO;
+ $("#company").onchange=e=>{CO=e.target.value;PROJECT=null;$("#role").textContent=role();select(TAB)};$("#role").textContent=role();
+ $("#brand").textContent=(co.find(m=>m.tenant_id===CO).branding?.display_name||"FloorFlow")+" · FloorFlow";select(TAB)}
+boot();
+</script>
+</body>
+</html>
