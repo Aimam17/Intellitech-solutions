@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eduflow"
+version = "0.1.0"
+description = "AI education & student performance platform: teacher-controlled grading, learning-gap analytics, targeted practice and supervised tutoring"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "sqlalchemy>=2.0",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "python-multipart>=0.0.9",
+  "httpx>=0.27",
+  "alembic>=1.13",
+  "cryptography>=42",
+  "prometheus-client>=0.21",
+  "sympy>=1.13",
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9",
+  "pypdf>=4.0",
+  "pypdfium2>=4.30",
+  "reportlab>=4.2",
+]
+
+[project.optional-dependencies]
+claude = ["anthropic>=0.40"]
+aws = ["boto3>=1.34"]
+postgres = ["psycopg[binary]>=3.2", "pgvector>=0.4"]
+observability = ["opentelemetry-sdk>=1.30", "opentelemetry-exporter-otlp-proto-http>=1.30"]
+paddle = ["paddleocr>=2.8"]
+docling = ["docling>=2.30"]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+eduflow-worker = "eduflow.worker:main"
+eduflow-scheduler = "eduflow.scheduler:main"
+eduflow-migrate = "eduflow.migrate:main"
+eduflow-admin = "eduflow.admin:main"
+eduflow-demo = "eduflow.demo:main"
+eduflow-sandbox = "eduflow.services.sandbox_task:main"
+
+[tool.setuptools.packages.find]
+include = ["eduflow*"]
+
+[tool.setuptools.package-data]
+eduflow = ["migrations/*.py", "migrations/script.py.mako", "migrations/versions/*.py", "data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 160
+target-version = "py312"
+extend-exclude = ["eduflow/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+ignore = ["S101", "B008", "S311", "S105", "S108", "UP042"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "E501"]
+"eduflow/services/sandbox*.py" = ["S603", "S102", "S307"]  # the sandbox runs student code by design, isolated

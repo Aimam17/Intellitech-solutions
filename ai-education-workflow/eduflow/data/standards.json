@@ -1,0 +1,18 @@
+{
+  "note": "A small development sample of public mathematics standards (paraphrased). Load the full, current framework from the official publisher (Common Core State Standards; Florida Department of Education B.E.S.T.) with `eduflow-admin load-standards`.",
+  "standards": [
+    {"framework": "common_core", "code": "5.NF.A.1", "subject": "math", "grade_level": 5, "topic": "fractions", "description": "Add and subtract fractions with unlike denominators, including mixed numbers, using equivalent fractions."},
+    {"framework": "common_core", "code": "5.NBT.B.7", "subject": "math", "grade_level": 5, "topic": "decimals", "description": "Add, subtract, multiply and divide decimals to hundredths."},
+    {"framework": "common_core", "code": "6.EE.B.7", "subject": "math", "grade_level": 6, "topic": "algebra", "description": "Solve real-world and mathematical problems by writing and solving equations of the form x + p = q and px = q."},
+    {"framework": "common_core", "code": "6.G.A.1", "subject": "math", "grade_level": 6, "topic": "geometry", "description": "Find the area of right triangles, other triangles, special quadrilaterals and polygons."},
+    {"framework": "common_core", "code": "7.NS.A.1", "subject": "math", "grade_level": 7, "topic": "fractions", "description": "Add and subtract rational numbers; represent addition and subtraction on a number line."},
+    {"framework": "common_core", "code": "7.SP.C.5", "subject": "math", "grade_level": 7, "topic": "probability", "description": "Understand the probability of a chance event as a number between 0 and 1."},
+    {"framework": "common_core", "code": "8.EE.C.7", "subject": "math", "grade_level": 8, "topic": "linear equations", "description": "Solve linear equations in one variable, including equations with rational coefficients and variables on both sides."},
+    {"framework": "common_core", "code": "8.EE.C.8", "subject": "math", "grade_level": 8, "topic": "algebra", "description": "Analyze and solve pairs of simultaneous linear equations."},
+    {"framework": "common_core", "code": "8.G.B.7", "subject": "math", "grade_level": 8, "topic": "geometry", "description": "Apply the Pythagorean Theorem to find unknown side lengths in right triangles."},
+    {"framework": "common_core", "code": "8.SP.A.1", "subject": "math", "grade_level": 8, "topic": "statistics", "description": "Construct and interpret scatter plots for bivariate data; describe patterns such as clustering and association."},
+    {"framework": "fl_best", "code": "MA.5.FR.2.1", "subject": "math", "grade_level": 5, "topic": "fractions", "description": "Add and subtract fractions with unlike denominators, including mixed numbers and fractions greater than 1."},
+    {"framework": "fl_best", "code": "MA.8.AR.2.1", "subject": "math", "grade_level": 8, "topic": "linear equations", "description": "Solve multi-step linear equations in one variable with rational number coefficients, including variables on both sides."},
+    {"framework": "fl_best", "code": "MA.8.GR.1.1", "subject": "math", "grade_level": 8, "topic": "geometry", "description": "Apply the Pythagorean Theorem to solve problems involving unknown side lengths in right triangles."}
+  ]
+}

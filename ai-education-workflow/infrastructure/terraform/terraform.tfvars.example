@@ -1,0 +1,43 @@
+# Copy to terraform.tfvars (git-ignored). Pass an OIDC client secret (if used) with TF_VAR_oidc_client_secret.
+region          = "us-east-1"
+environment     = "production"
+domain_name     = "learn.example-schools.org"
+certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+
+# Teacher sign-in: "cognito" (user pool with MFA, the default) or "oidc" (a district's Google Workspace / Entra ID)
+auth_provider = "cognito"
+# oidc_issuer                 = "https://accounts.google.com"
+# oidc_authorization_endpoint = "https://accounts.google.com/o/oauth2/v2/auth"
+# oidc_token_endpoint         = "https://oauth2.googleapis.com/token"
+# oidc_user_info_endpoint     = "https://openidconnect.googleapis.com/v1/userinfo"
+# oidc_client_id              = "000000000000-example.apps.googleusercontent.com"
+
+platform_admins  = "founder@example-schools.org"
+alert_email      = "ops@example-schools.org"
+mail_from        = "reports@example-schools.org" # a verified SES identity
+ses_identity_arn = ""
+management_cidrs = ["203.0.113.0/24"] # the operator's VPN egress
+nat_gateways     = 2
+db_multi_az      = true
+
+# AI vendors with student-data terms in place; handwriting reader for answer boxes
+approved_ai_vendors = "anthropic,aws-textract"
+ocr_provider        = "textract"
+
+# Teacher plan checkout (Stripe price ids); schools and districts are invoiced by contract
+stripe_price_teacher_pro = ""
+stripe_price_premium     = ""
+
+# Optional edge: CloudFront in front of the ALB. origin_domain_name must resolve to the ALB and be covered by
+# certificate_arn; cloudfront_certificate_arn is a us-east-1 certificate for domain_name.
+enable_cloudfront          = false
+origin_domain_name         = ""
+cloudfront_certificate_arn = ""
+
+# "eventbridge" (EventBridge Scheduler runs a one-shot task every 5 minutes) or "service" (always-on)
+scheduler_mode = "eventbridge"
+
+# Observability and the curriculum knowledge base
+enable_managed_prometheus = false
+otel_exporter_endpoint    = "" # e.g. "https://us.cloud.langfuse.com/api/public/otel"
+embedding_provider        = "none" # "voyage" for semantic curriculum retrieval (pgvector)

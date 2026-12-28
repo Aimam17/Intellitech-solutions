@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classroom command center</title>
+<style>
+:root{--ink:#1d2330;--muted:#5b6475;--line:#d9dee7;--bg:#f6f7f9;--card:#fff;--accent:#1f5fbf;--ok:#1d7a46;--warn:#9a5b00;--bad:#b42318;--focus:#ffbf47}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+a{color:var(--accent)}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
+header{display:flex;gap:12px;align-items:center;padding:10px 18px;background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:17px;margin:0 12px 0 0}select,input,textarea,button{font:inherit}
+select,input,textarea{border:1px solid #8a93a5;border-radius:6px;padding:6px 8px;background:#fff;color:var(--ink)}
+button{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
+button.secondary{background:#fff;color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+nav[role=tablist]{display:flex;gap:2px;padding:0 18px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{background:none;color:var(--muted);border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 12px}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+main{padding:18px;max-width:1280px;margin:0 auto}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.kpi b{display:block;font-size:26px}.kpi span{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:600}.muted{color:var(--muted)}.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eef2f8;margin:1px}
+.tag.warn{background:#fff4e0;color:var(--warn)}.tag.bad{background:#fde8e7;color:var(--bad)}.tag.ok{background:#e5f4ea;color:var(--ok)}
+.bar{height:8px;background:#e7ebf1;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}img.crop{max-width:100%;border:1px solid var(--line);border-radius:4px;background:#fff}
+#toast{position:fixed;bottom:16px;right:16px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:8px;display:none}
+.note{font-size:13px;color:var(--muted)}label{display:block;font-size:13px;color:var(--muted);margin:6px 0 2px}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <h1 id="brand">Classroom command center</h1>
+  <label class="row" style="margin:0">Organization <select id="org" aria-label="Organization"></select></label>
+  <label class="row" style="margin:0">Class <select id="room" aria-label="Class"></select></label>
+  <span style="flex:1"></span>
+  <label class="row" style="margin:0" id="devwrap" hidden>Dev sign-in <input id="devemail" size="24" placeholder="teacher@school.example"></label>
+</header>
+<nav role="tablist" aria-label="Sections">
+  <button role="tab" data-tab="dash" aria-selected="true">Dashboard</button>
+  <button role="tab" data-tab="review">Review queue</button>
+  <button role="tab" data-tab="assign">Assignments</button>
+  <button role="tab" data-tab="practice">Practice builder</button>
+  <button role="tab" data-tab="students">Students</button>
+  <button role="tab" data-tab="inbox">Alerts &amp; approvals</button>
+  <button role="tab" data-tab="reports">Reports</button>
+  <button role="tab" data-tab="tutor">Tutoring log</button>
+</nav>
+<main id="main" tabindex="-1"><div id="view" aria-live="polite"></div></main>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s);let ORG=null,ROOM=null,TAB="dash";
+const dev=()=>{try{return localStorage.getItem("devEmail")||""}catch(_){return ""}};
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=v=>v==null?"–":`${Math.round(v*100)}%`;
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3500)}
+async function api(path,opts={}){const headers=Object.assign({},opts.headers||{});if(dev())headers["X-User-Email"]=dev();
+  if(opts.json){headers["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+  const r=await fetch(path,Object.assign({},opts,{headers}));
+  if(!r.ok){let d="";try{d=(await r.json()).detail}catch(_){};throw new Error(typeof d==="string"?d:`${r.status}`)}
+  const ct=r.headers.get("content-type")||"";return ct.includes("json")?r.json():r.blob()}
+const T=p=>`/tenants/${ORG}${p}`;
+async function boot(){
+  let me;try{me=await api("/me")}catch(e){$("#devwrap").hidden=false;$("#view").innerHTML=`<div class="card">Sign in to continue. (${esc(e.message)})</div>`;return}
+  if(me.auth==="dev")$("#devwrap").hidden=false;
+  $("#org").innerHTML=me.memberships.map(m=>`<option value="${m.tenant_id}">${esc(m.branding?.display_name||m.name)} (${m.role})</option>`).join("");
+  ORG=me.memberships[0]?.tenant_id;if(!ORG){$("#view").innerHTML=`<div class="card">No organization yet.</div>`;return}
+  await loadRooms()}
+async function loadRooms(){const rooms=await api(T("/classrooms"));
+  $("#room").innerHTML=rooms.map(r=>`<option value="${r.id}">${esc(r.name)} · ${r.students} students</option>`).join("")||"<option value=''>No classes</option>";
+  ROOM=rooms[0]?.id||null;render()}
+async function render(){const v=$("#view");v.innerHTML="<p class='muted'>Loading…</p>";
+  try{await VIEWS[TAB](v)}catch(e){v.innerHTML=`<div class="card">Could not load: ${esc(e.message)}</div>`}}
+const VIEWS={
+async dash(v){if(!ROOM)return VIEWS.students(v);const d=await api(T(`/classrooms/${ROOM}/dashboard`));
+  v.innerHTML=`<div class="grid">
+   <div class="card kpi"><span>Students</span><b>${d.students}</b></div>
+   <div class="card kpi"><span>Class average</span><b>${d.class_average??"–"}${d.class_average!=null?"%":""}</b><span>${d.average_change_points!=null?(d.average_change_points>=0?"+":"")+d.average_change_points+" pts in 2 weeks":""}</span></div>
+   <div class="card kpi"><span>Assignments</span><b>${d.assignments}</b></div>
+   <div class="card kpi"><span>Answers to review</span><b>${d.review_queue}</b></div>
+   <div class="card kpi"><span>Waiting for your approval</span><b>${d.pending_approval}</b></div>
+   <div class="card kpi"><span>Students to look at</span><b>${d.support_review}</b></div></div>
+  <div class="card"><h2>Topic estimates</h2>${d.mastery.map(m=>`<div class="row" style="margin:6px 0"><span style="width:160px">${esc(m.topic)}</span><div class="bar" style="flex:1" role="img" aria-label="${esc(m.topic)} ${pct(m.average)}"><i style="width:${Math.round(m.average*100)}%"></i></div><span style="width:60px;text-align:right">${pct(m.average)}</span></div>`).join("")||"<p class='muted'>Estimates appear after three approved items on a topic.</p>"}
+   <p class="note">${esc(d.note)}</p></div>
+  <div class="card"><h2>Students</h2><table><thead><tr><th>Student</th><th>Grade</th><th>Change</th><th>Review topic</th><th></th></tr></thead><tbody>
+   ${d.students_table.map(s=>`<tr><td>${esc(s.name)}</td><td>${s.grade??"–"}</td><td>${s.change??"–"}</td><td>${s.review_topic?`<span class="tag warn">${esc(s.review_topic)}</span>`:""}</td><td><button class="secondary" data-profile="${s.student_id}">Profile</button></td></tr>`).join("")}</tbody></table></div>
+  <div class="card"><h2>Alerts</h2>${d.notifications.map(n=>`<div><span class="tag">${esc(n.rule)}</span> ${esc(n.title)}</div>`).join("")||"<p class='muted'>Nothing new.</p>"}</div>`;
+  v.querySelectorAll("[data-profile]").forEach(b=>b.onclick=async()=>{const p=await api(T(`/classrooms/${ROOM}/students/${b.dataset.profile}/profile`));
+   toast(`${p.name}: ${p.completed}/${p.assigned} done, practice ${p.practice_completed}, focus ${p.review_topic||"–"}`)})},
+async review(v){const q=await api(T(`/classrooms/${ROOM}/review`));const started=Date.now();
+  if(!q.length){v.innerHTML="<div class='card'>Nothing to review. Approve papers from the Assignments tab.</div>";return}
+  v.innerHTML=`<p class="muted">${q.length} answers need your decision. The proposal is a starting point; your grade is the official one.</p>`+q.map(a=>`
+  <div class="card" id="a-${a.answer_id}"><div class="row"><b>${esc(a.student)}</b><span class="muted">${esc(a.assignment)} · Q${a.question} (${a.kind}, ${a.points} pt)</span>
+   ${a.review_reasons.map(r=>`<span class="tag warn">${esc(r)}</span>`).join("")}</div>
+   <p>${esc(a.prompt)}</p>${a.has_crop?`<img class="crop" alt="Scanned answer box for question ${a.question}" data-crop="${a.answer_id}">`:""}
+   <p>Read as: <b>${esc(a.response)}</b> <span class="muted">(confidence ${pct(a.extraction_confidence)})</span></p>
+   <p class="muted">Proposal: ${a.proposed_points??"–"} pt by ${esc(a.method)} · ${esc(a.rationale)}</p>
+   ${(a.evidence||[]).map(e=>`<div class="note">${esc(e.criterion_id)}: ${e.points} — ${(e.quotes||[]).map(x=>"“"+esc(x)+"”").join(" ")}</div>`).join("")}
+   <div class="row"><label>Points <input type="number" step="0.5" min="0" max="${a.points}" value="${a.proposed_points??0}" data-points></label>
+   <label>Corrected reading <input data-read value="${esc(a.response)}"></label><label>Reason if changed <input data-reason size="30"></label>
+   <label>Feedback <input data-fb size="40" value="${esc(a.feedback_proposed||"")}"></label><button data-decide="${a.answer_id}">Save grade</button></div></div>`).join("");
+  v.querySelectorAll("[data-crop]").forEach(async img=>{const b=await api(T(`/answers/${img.dataset.crop}/crop`));const r=new FileReader();r.onload=()=>img.src=r.result;r.readAsDataURL(b)});
+  v.querySelectorAll("[data-decide]").forEach(b=>b.onclick=async()=>{const c=b.closest(".card");
+   try{await api(T(`/answers/${b.dataset.decide}/decision`),{method:"POST",json:{points:+c.querySelector("[data-points]").value,
+     corrected_response:c.querySelector("[data-read]").value,reason:c.querySelector("[data-reason]").value||null,feedback:c.querySelector("[data-fb]").value||null}});
+     c.remove();toast("Saved")}catch(e){toast(e.message)}})},
+async assign(v){const list=await api(T(`/classrooms/${ROOM}/assignments`));
+  v.innerHTML=`<div class="card"><h2>New assignment</h2><p class="note">Paste questions as JSON (kind, prompt, options, answer_key, points, topics). Multiple choice, true/false, fill-in, math, short answer, essay, diagram and code are supported.</p>
+   <label for="ntitle">Title</label><input id="ntitle" size="40"><label for="nkind">Type</label><select id="nkind"><option>quiz</option><option>test</option><option>homework</option><option>practice</option></select>
+   <label for="nmode">Mode</label><select id="nmode"><option value="paper">Paper (answer sheets)</option><option value="digital">Digital</option></select>
+   <label for="nq">Questions</label><textarea id="nq" rows="5" style="width:100%">[{"kind":"mc","prompt":"Which is equal to 3/4?","options":["0.75","0.34","1.25"],"answer_key":{"answer":"A"},"topics":["fractions"]}]</textarea>
+   <label for="nbase">Your usual grading minutes per paper (for time-savings measurement)</label><input id="nbase" type="number" min="1" max="120">
+   <p><button id="create">Create</button></p></div>
+  <table><thead><tr><th>Assignment</th><th>Status</th><th>Papers</th><th>Actions</th></tr></thead><tbody>${list.map(a=>`<tr><td>${esc(a.title)}<div class="muted">${a.kind} · ${a.mode} · ${a.total_points} pts</div></td><td>${a.status}</td>
+   <td>${Object.entries(a.submissions).map(([k,n])=>`<span class="tag">${k}: ${n}</span>`).join("")}</td>
+   <td class="row">${a.status==="draft"?`<button data-pub="${a.id}">Publish</button>`:""}${a.mode==="paper"?`<button class="secondary" data-sheets="${a.id}">Answer sheets</button>
+   <label class="secondary">Upload scan <input type="file" accept=".pdf,.png,.jpg,.jpeg" data-up="${a.id}"></label>`:""}
+   <button class="secondary" data-approve="${a.id}">Approve reviewed papers</button><button data-release="${a.id}">Release grades</button></td></tr>`).join("")}</tbody></table>`;
+  $("#create").onclick=async()=>{try{await api(T(`/classrooms/${ROOM}/assignments`),{method:"POST",json:{title:$("#ntitle").value,kind:$("#nkind").value,mode:$("#nmode").value,
+    graded:$("#nkind").value!=="practice",baseline_minutes:+$("#nbase").value||null,questions:JSON.parse($("#nq").value)}});toast("Created");render()}catch(e){toast(e.message)}};
+  v.querySelectorAll("[data-pub]").forEach(b=>b.onclick=async()=>{await api(T(`/assignments/${b.dataset.pub}/publish`),{method:"POST"});render()});
+  v.querySelectorAll("[data-sheets]").forEach(b=>b.onclick=async()=>{const blob=await api(T(`/assignments/${b.dataset.sheets}/answer-sheets`));
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="answer-sheets.pdf";a.click()});
+  v.querySelectorAll("[data-up]").forEach(i=>i.onchange=async()=>{const f=new FormData();f.append("file",i.files[0]);
+    try{await api(T(`/assignments/${i.dataset.up}/uploads`),{method:"POST",body:f});toast("Uploaded: processing")}catch(e){toast(e.message)}});
+  v.querySelectorAll("[data-approve]").forEach(b=>b.onclick=async()=>{const secs=+prompt("Minutes you spent reviewing these papers (for time-savings measurement)","0")||0;
+    try{const r=await api(T(`/assignments/${b.dataset.approve}/approve-ready`),{method:"POST",json:{review_seconds:secs*60}});
+    toast(`Approved ${r.approved} papers; ${r.waiting} still have answers to review`);render()}catch(e){toast(e.message)}});
+  v.querySelectorAll("[data-release]").forEach(b=>b.onclick=async()=>{if(!confirm("Release all approved grades for this assignment to students?"))return;
+    try{const r=await api(T(`/assignments/${b.dataset.release}/release`),{method:"POST",json:{}});toast(`Releasing ${r.releasing} grades`)}catch(e){toast(e.message)}})},
+async practice(v){v.innerHTML=`<div class="card"><h2>Assessment builder</h2><p class="note">Drafts are checked (answer keys, math, rubrics, topics) and then reviewed by you. Nothing is assigned until you approve it.</p>
+  <div class="row"><label>Grade <input id="g" type="number" min="1" max="12" value="8"></label><label>Topics <input id="tp" value="algebra, fractions"></label>
+  <label>Difficulty <select id="df"><option>intermediate</option><option>beginner</option><option>advanced</option><option>adaptive</option></select></label>
+  <label>Format <select id="fm"><option>mixed</option><option>mc</option><option>short</option><option>written</option></select></label>
+  <label>Length <input id="ln" type="number" min="5" max="50" value="10"></label>
+  <label>Outputs <select id="out" multiple><option selected>answer_key</option><option selected>explanations</option><option>rubric</option></select></label>
+  <button id="gen">Generate drafts</button></div></div><div id="drafts"></div>`;
+  $("#gen").onclick=async()=>{try{const r=await api(T(`/classrooms/${ROOM}/generate`),{method:"POST",json:{grade:+$("#g").value,topics:$("#tp").value.split(",").map(s=>s.trim()).filter(Boolean),
+    difficulty:$("#df").value,format:$("#fm").value,length:+$("#ln").value,outputs:[...$("#out").selectedOptions].map(o=>o.value)}});poll(r.id)}catch(e){toast(e.message)}};
+  async function poll(id){const g=await api(T(`/generations/${id}`));if(g.status==="drafting"){setTimeout(()=>poll(id),1500);$("#drafts").innerHTML="<p class='muted'>Drafting…</p>";return}
+   $("#drafts").innerHTML=`<div class="card">${g.questions.map((q,i)=>`<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>${i+1}.</b> ${esc(q.prompt)} <span class="tag">${esc(q.topic)}</span> ${q.valid?"<span class='tag ok'>checks passed</span>":`<span class="tag bad">${esc(q.problems.join("; "))}</span>`}
+    <div class="muted">${(q.options||[]).map((o,j)=>"ABCDE"[j]+") "+esc(o)).join(" ")} Key: ${esc(q.answer)} · ${esc(q.explanation||"")}</div>
+    <label><input type="checkbox" data-acc="${i}" ${q.valid?"checked":"disabled"}> Accept</label></div>`).join("")}
+    <p><button id="assignbtn">Assign accepted questions</button></p></div>`;
+   $("#assignbtn").onclick=async()=>{const verdicts=g.questions.map((q,i)=>({index:i,verdict:document.querySelector(`[data-acc="${i}"]`).checked?"accepted":"rejected"}));
+    try{await api(T(`/generations/${id}/verdicts`),{method:"POST",json:verdicts});await api(T(`/generations/${id}/assign`),{method:"POST"});toast("Practice assigned")}catch(e){toast(e.message)}}}},
+async students(v){const list=ROOM?await api(T(`/classrooms/${ROOM}/students`)):[];
+  v.innerHTML=`<div class="card"><h2>New class</h2><div class="row"><input id="cn" placeholder="Class name" aria-label="Class name"><input id="cg" type="number" min="1" max="12" placeholder="Grade" aria-label="Grade level"><button id="cc">Create class</button></div></div>
+  ${ROOM?`<div class="card"><h2>Roster</h2><div class="row"><label>Import CSV (first_name, last_name, guardian_email…) <input type="file" accept=".csv" id="csv"></label>
+   <button class="secondary" id="cards">Print login cards</button></div>
+   <table><thead><tr><th>Student</th><th>ID</th><th>Under 13</th><th>Language</th><th>Parents</th></tr></thead><tbody>${list.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.external_id||"")}</td><td>${s.under_13?"yes":"no"}</td><td>${s.locale}</td><td>${s.guardians}</td></tr>`).join("")}</tbody></table></div>`:""}`;
+  $("#cc").onclick=async()=>{try{await api(T("/classrooms"),{method:"POST",json:{name:$("#cn").value,grade_level:+$("#cg").value}});loadRooms()}catch(e){toast(e.message)}};
+  if(ROOM){$("#csv").onchange=async e=>{const f=new FormData();f.append("file",e.target.files[0]);try{const r=await api(T(`/classrooms/${ROOM}/roster`),{method:"POST",body:f});toast(`Added ${r.added}`);render()}catch(x){toast(x.message)}};
+   $("#cards").onclick=async()=>{const cards=await api(T(`/classrooms/${ROOM}/login-cards`),{method:"POST"});const w=window.open("","_blank");
+    w.document.body.innerHTML=cards.map(c=>`<div style="border:1px dashed #999;padding:12px;margin:8px;font:14px system-ui"><b>${esc(c.name)}</b><br>${esc(c.link)}</div>`).join("")}}},
+async inbox(v){const [n,a]=await Promise.all([api(T("/notifications")),api(T("/approvals"))]);
+  v.innerHTML=`<div class="card"><h2>Waiting for your approval</h2>${a.map(x=>`<div style="border-bottom:1px solid var(--line);padding:8px 0"><span class="tag">${esc(x.action)}</span> ${esc(x.summary)}
+   ${x.preview?`<details><summary>Preview</summary><p>To ${esc(x.preview.to)} — <b>${esc(x.preview.subject)}</b></p><pre style="white-space:pre-wrap">${esc(x.preview.body)}</pre></details>`:""}
+   <div class="row"><button data-yes="${x.id}">Approve</button><button class="secondary" data-no="${x.id}">Decline</button></div></div>`).join("")||"<p class='muted'>Nothing waiting.</p>"}</div>
+  <div class="card"><h2>Alerts</h2>${n.map(x=>`<div class="row" style="padding:4px 0"><span class="tag ${x.rule.includes("safety")?"bad":""}">${esc(x.rule)}</span> ${esc(x.title)} <button class="secondary" data-dis="${x.id}">Dismiss</button></div>`).join("")||"<p class='muted'>No alerts.</p>"}</div>`;
+  const decide=(id,yes)=>api(T(`/approvals/${id}`),{method:"POST",json:{approve:yes}}).then(()=>{toast(yes?"Approved":"Declined");render()}).catch(e=>toast(e.message));
+  v.querySelectorAll("[data-yes]").forEach(b=>b.onclick=()=>decide(b.dataset.yes,true));v.querySelectorAll("[data-no]").forEach(b=>b.onclick=()=>decide(b.dataset.no,false));
+  v.querySelectorAll("[data-dis]").forEach(b=>b.onclick=()=>api(T(`/notifications/${b.dataset.dis}/dismiss`),{method:"POST"}).then(render))},
+async reports(v){const r=await api(T(`/classrooms/${ROOM}/reports`));
+  v.innerHTML=`<div class="card"><div class="row"><button id="mk">Draft weekly reports now</button><span class="note">Reports are drafted from approved grades and released only after you approve them.</span></div></div>`+
+  r.map(x=>`<div class="card"><b>${esc(x.student)}</b> <span class="tag">${x.kind} ${esc(x.period)}</span> <span class="tag ${x.status==="released"?"ok":""}">${x.status}</span>
+   <textarea data-rep="${x.id}" rows="3" style="width:100%" ${x.status==="released"?"disabled":""} aria-label="Narrative for ${esc(x.student)}">${esc(x.narrative)}</textarea>
+   ${x.status!=="released"?`<button class="secondary" data-save="${x.id}">Save edit</button>`:""}</div>`).join("");
+  $("#mk").onclick=()=>api(T("/reports/generate"),{method:"POST"}).then(()=>toast("Drafting; approve them in Alerts & approvals")).catch(e=>toast(e.message));
+  v.querySelectorAll("[data-save]").forEach(b=>b.onclick=()=>api(T(`/reports/${b.dataset.save}`),{method:"PATCH",json:{narrative:v.querySelector(`[data-rep="${b.dataset.save}"]`).value}}).then(()=>toast("Saved")))},
+async tutor(v){const s=await api(T(`/classrooms/${ROOM}/tutoring`));
+  v.innerHTML=`<p class="note">Every tutoring conversation is visible to you. Tutoring pauses automatically while a graded test or quiz is open.</p>`+
+  s.map(x=>`<div class="card"><b>${esc(x.student)}</b> <span class="muted">${esc(x.topic||"practice question")}</span> ${x.flagged?"<span class='tag bad'>needs your attention</span>":""}
+   ${x.messages.map(m=>`<div><b>${m.role}:</b> ${esc(m.content)} ${m.hint_level?`<span class="tag">hint ${m.hint_level}</span>`:""}${m.refused?`<span class="tag warn">${esc(m.refused)}</span>`:""}</div>`).join("")}</div>`).join("")||"<p class='muted'>No tutoring yet.</p>"}};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-selected",x===b));TAB=b.dataset.tab;render()});
+$("#org").onchange=e=>{ORG=e.target.value;loadRooms()};$("#room").onchange=e=>{ROOM=e.target.value;render()};
+$("#devemail").value=dev();$("#devemail").addEventListener("change",e=>{try{localStorage.setItem("devEmail",e.target.value.trim())}catch(_){}location.reload()});
+boot();
+</script>
+</body>
+</html>

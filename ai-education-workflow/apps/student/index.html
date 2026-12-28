@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My classes</title>
+<style>
+:root{--ink:#1d2330;--muted:#5b6475;--line:#d9dee7;--accent:#1f5fbf;--ok:#1d7a46;--bad:#b42318;--focus:#ffbf47}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#f6f7f9}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}header{background:#fff;border-bottom:1px solid var(--line);padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;flex:1}main{max-width:820px;margin:0 auto;padding:16px}.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+button,select,input,textarea{font:inherit}button{background:var(--accent);color:#fff;border:1px solid var(--accent);border-radius:8px;padding:8px 14px;cursor:pointer;min-height:44px}
+button.secondary{background:#fff;color:var(--accent)}input,textarea,select{border:1px solid #8a93a5;border-radius:8px;padding:8px;min-height:44px}
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;background:#eef2f8;font-size:13px}.ok{color:var(--ok)}.bad{color:var(--bad)}.muted{color:var(--muted)}
+.msg{padding:8px 12px;border-radius:10px;margin:6px 0;max-width:85%}.msg.student{background:#e8f0fd;margin-left:auto}.msg.tutor{background:#f1f3f6}
+fieldset{border:0;padding:0;margin:0 0 14px}legend{font-weight:600;margin-bottom:6px}label.opt{display:block;padding:6px 0}
+</style>
+</head>
+<body>
+<header><h1 id="hello">My classes</h1>
+<label>Language <select id="lang" aria-label="Language"><option value="en">English</option><option value="es">Español</option></select></label></header>
+<main id="main"><div id="view" aria-live="polite"><p class="muted">Loading…</p></div></main>
+<script>
+const $=s=>document.querySelector(s);const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TOKEN=new URLSearchParams(location.hash.slice(1)).get("t")||sessionStorage.getItem("t")||"";if(TOKEN){sessionStorage.setItem("t",TOKEN);history.replaceState(null,"",location.pathname)}
+const L={en:{todo:"To do",submitted:"Handed in",released:"Graded",closed:"Closed",open:"Open",results:"My grades",practice:"Practice",tutor:"Ask the tutor",
+ send:"Send",submit:"Hand in",photo:"Upload a photo of my work",paused:"Tutoring is paused while you have a graded test or quiz open.",hi:"Hi",topic:"Topic to practise",start:"Start",back:"Back",
+ correct:"Correct",tryagain:"Not yet — look at the explanation",due:"Due",nolink:"Open the link on your login card to sign in."},
+ es:{todo:"Pendiente",submitted:"Entregado",released:"Calificado",closed:"Cerrado",open:"Abrir",results:"Mis calificaciones",practice:"Práctica",tutor:"Preguntar al tutor",
+ send:"Enviar",submit:"Entregar",photo:"Subir una foto de mi trabajo",paused:"El tutor está en pausa mientras tengas un examen calificado abierto.",hi:"Hola",topic:"Tema para practicar",start:"Empezar",back:"Volver",
+ correct:"Correcto",tryagain:"Todavía no — mira la explicación",due:"Fecha",nolink:"Abre el enlace de tu tarjeta para entrar."}};
+let ME=null,t=L.en;
+async function api(path,opts={}){const headers=Object.assign({"X-Portal-Token":TOKEN},opts.headers||{});if(opts.json){headers["Content-Type"]="application/json";opts.body=JSON.stringify(opts.json)}
+ const r=await fetch("/portal"+path,Object.assign({},opts,{headers}));if(!r.ok){let d="";try{d=(await r.json()).detail}catch(_){};throw new Error(typeof d==="string"?d:r.status)}return r.json()}
+async function home(){const [as,res]=await Promise.all([api("/student/assignments"),api("/student/results")]);
+ $("#view").innerHTML=`<div class="card"><h2>${t.todo}</h2>${as.filter(a=>a.kind!=="practice").map(a=>`<div style="padding:6px 0">${esc(a.title)} <span class="tag">${t[a.status]||a.status}</span>
+  ${a.due_at?`<span class="muted">${t.due} ${new Date(a.due_at).toLocaleDateString()}</span>`:""} ${a.status==="to_do"?`<button class="secondary" data-open="${a.id}">${t.open}</button>`:""}</div>`).join("")||"<p class='muted'>—</p>"}</div>
+ <div class="card"><h2>${t.practice}</h2>${as.filter(a=>a.kind==="practice").map(a=>`<div style="padding:6px 0">${esc(a.title)} <button class="secondary" data-open="${a.id}">${t.open}</button></div>`).join("")||"<p class='muted'>—</p>"}</div>
+ <div class="card"><h2>${t.results}</h2>${res.map(r=>`<div style="padding:6px 0"><button class="secondary" data-res="${r.submission_id}">${esc(r.assignment)}: ${r.score}/${r.out_of}</button></div>`).join("")||"<p class='muted'>—</p>"}</div>
+ <div class="card"><h2>${t.tutor}</h2>${ME.tutoring.available?`<label>${t.topic} <input id="topic" value="algebra"></label> <button id="tstart">${t.start}</button>`:`<p class="muted">${ME.tutoring.reason==="graded_assessment_open"?t.paused:esc(ME.tutoring.reason)}</p>`}</div>`;
+ document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openA(b.dataset.open));document.querySelectorAll("[data-res]").forEach(b=>b.onclick=()=>result(b.dataset.res));
+ if($("#tstart"))$("#tstart").onclick=async()=>{try{const s=await api("/student/tutor/sessions",{method:"POST",json:{topic:$("#topic").value}});chat(s.session_id)}catch(e){alert(e.message)}}}
+async function openA(id){const a=await api(`/student/assignments/${id}`);
+ if(a.mode!=="digital"){$("#view").innerHTML=`<div class="card"><h2>${esc(a.title)}</h2><label>${t.photo} <input type="file" accept="image/*,.pdf" id="ph"></label><p><button class="secondary" id="bk">${t.back}</button></p></div>`;
+  $("#bk").onclick=home;$("#ph").onchange=async e=>{const f=new FormData();f.append("file",e.target.files[0]);await fetch(`/portal/student/assignments/${id}/photo`,{method:"POST",headers:{"X-Portal-Token":TOKEN},body:f});home()};return}
+ $("#view").innerHTML=`<form class="card" id="f"><h2>${esc(a.title)}</h2>${a.questions.map(q=>`<fieldset><legend>${q.number}. ${esc(q.prompt)}</legend>
+  ${q.kind==="mc"?q.options.map((o,i)=>`<label class="opt"><input type="radio" name="${q.id}" value="${"ABCDE"[i]}"> ${esc(o)}</label>`).join(""):
+    q.kind==="tf"?["true","false"].map(v=>`<label class="opt"><input type="radio" name="${q.id}" value="${v}"> ${v}</label>`).join(""):
+    `<textarea name="${q.id}" rows="${q.kind==="essay"||q.kind==="code"?6:2}" style="width:100%" aria-label="Answer to question ${q.number}"></textarea>`}
+  <div class="muted" id="c-${q.id}"></div></fieldset>`).join("")}<button>${t.submit}</button> <button type="button" class="secondary" id="bk">${t.back}</button></form>`;
+ $("#bk").onclick=home;$("#f").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const answers={};for(const [k,v] of fd.entries())answers[k]=String(v);
+  try{const r=await api(`/student/assignments/${id}/submit`,{method:"POST",json:{answers}});
+   if(r.practice_check){for(const c of r.practice_check){$("#c-"+c.question_id).innerHTML=`<span class="${c.correct?"ok":"bad"}">${c.correct?t.correct:t.tryagain}</span> ${esc(c.explanation||"")} ${esc(c.hint||"")}`}}else home()}catch(x){alert(x.message)}}}
+async function result(id){const r=await api(`/student/results/${id}`);
+ $("#view").innerHTML=`<div class="card"><h2>${esc(r.assignment)}: ${r.score}/${r.out_of}</h2>${r.answers.map(a=>`<p><b>${a.number}.</b> ${esc(a.prompt)}<br>${esc(a.your_answer)} — ${a.points}/${a.out_of}
+  ${a.feedback?`<br><span class="muted">${esc(a.feedback)}</span>`:""}${a.explanation?`<br><span class="muted">${esc(a.explanation)}</span>`:""}</p>`).join("")}<button class="secondary" id="bk">${t.back}</button></div>`;$("#bk").onclick=home}
+async function chat(sid){const s=await api(`/student/tutor/sessions/${sid}`);
+ $("#view").innerHTML=`<div class="card"><h2>${t.tutor}</h2><p class="muted">${esc(s.note)}</p><div id="msgs">${s.messages.map(m=>`<div class="msg ${m.role}">${esc(m.content)}</div>`).join("")}</div>
+  <form id="cf" class="row"><input id="cm" style="width:75%" aria-label="Message to the tutor" maxlength="1500"> <button>${t.send}</button></form><button class="secondary" id="bk">${t.back}</button></div>`;
+ $("#bk").onclick=home;$("#cf").onsubmit=async e=>{e.preventDefault();const v=$("#cm").value.trim();if(!v)return;await api(`/student/tutor/sessions/${sid}/messages`,{method:"POST",json:{content:v}});
+  let n=0;const wait=async()=>{const x=await api(`/student/tutor/sessions/${sid}`);if(x.messages.at(-1).role==="tutor"||n++>20)chat(sid);else setTimeout(wait,1200)};wait()}}
+async function boot(){if(!TOKEN){$("#view").innerHTML=`<div class="card">${L.en.nolink}<br>${L.es.nolink}</div>`;return}
+ try{ME=await api("/student/me")}catch(e){$("#view").innerHTML=`<div class="card">${esc(e.message)}</div>`;return}
+ t=L[ME.locale]||L.en;document.documentElement.lang=ME.locale;$("#lang").value=ME.locale;$("#hello").textContent=`${t.hi}, ${ME.first_name} · ${ME.school}`;home()}
+$("#lang").onchange=async e=>{await api("/student/locale",{method:"PUT",json:{locale:e.target.value}});boot()};boot();
+</script>
+</body>
+</html>
