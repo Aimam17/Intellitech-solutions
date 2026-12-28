@@ -1,0 +1,104 @@
+{
+  "name": "AI Flooring",
+  "mode": "b2b",
+  "launch_order": 1,
+  "profile": {
+    "website": "https://flooring.example",
+    "description": "Flooring visualization, measurement, estimating and proposals for flooring contractors and retailers.",
+    "brand": {
+      "voice": "practical, visual, contractor-friendly",
+      "primary_color": "#2f5d46",
+      "accent_color": "#b5793a",
+      "dont": [
+        "promise exact quotes from a photo"
+      ]
+    },
+    "offers": [
+      {
+        "key": "contractor_pro",
+        "name": "AI Flooring for contractors",
+        "price": 499,
+        "interval": "month",
+        "price_label": "$499/mo",
+        "description": "Visualizer, takeoffs, estimates and branded proposals.",
+        "includes": [
+          "Photo visualizer",
+          "Plan and scan measurements",
+          "Estimates and proposals",
+          "Command center"
+        ],
+        "note": "Proposed test price from the marketing proposal; not confirmed pricing."
+      }
+    ],
+    "icp": {
+      "summary": "flooring contractors and retailers with multiple locations",
+      "industries": [
+        "flooring",
+        "flooring retail",
+        "home improvement"
+      ],
+      "min_employees": 5,
+      "max_employees": 500,
+      "regions": [
+        "US"
+      ],
+      "titles": [
+        "owner",
+        "general manager",
+        "sales manager",
+        "estimator"
+      ],
+      "min_locations": 2,
+      "intent_signals": [
+        "expansion",
+        "running_ads",
+        "no_online_visualizer",
+        "hiring_estimators"
+      ],
+      "budget_employees_threshold": 10,
+      "min_budget_monthly": 499
+    },
+    "pain_points": [
+      "slow quote creation",
+      "customers who cannot picture the finished floor",
+      "re-measuring for every estimate"
+    ],
+    "competitors": [
+      "Roomvo",
+      "MeasureSquare",
+      "magicplan"
+    ],
+    "conversion_goal": "Book a 20-minute demo",
+    "channels_enabled": [
+      "google_ads",
+      "linkedin",
+      "email",
+      "instagram"
+    ],
+    "hashtags": [
+      "flooring",
+      "flooringcontractor"
+    ],
+    "gross_margin": 0.75
+  },
+  "compliance": {
+    "regulated": false,
+    "requirements": "CAN-SPAM for email; platform ad policies."
+  },
+  "budgets": {
+    "monthly_total": 1500,
+    "channels": {
+      "google_ads": 600,
+      "linkedin": 400,
+      "email": 200,
+      "instagram": 300
+    }
+  },
+  "slug": "flooring",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

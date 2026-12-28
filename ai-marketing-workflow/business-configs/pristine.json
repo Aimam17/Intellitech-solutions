@@ -1,0 +1,65 @@
+{
+  "name": "Pristine Health",
+  "mode": "b2c",
+  "launch_order": 8,
+  "profile": {
+    "website": "https://pristine.example",
+    "description": "Health tracking software for adults and clinics.",
+    "brand": {
+      "voice": "calm, educational, never alarming",
+      "primary_color": "#0e7490",
+      "accent_color": "#a3e635"
+    },
+    "offers": [
+      {
+        "key": "tracking",
+        "name": "Pristine tracking",
+        "price": 14.99,
+        "interval": "month",
+        "price_label": "$14.99/mo",
+        "description": "Personal health tracking.",
+        "includes": [
+          "Tracking app"
+        ],
+        "note": "Proposed test price from the marketing proposal; not confirmed pricing."
+      }
+    ],
+    "icp": {
+      "summary": "adults managing their own health, and clinics",
+      "regions": [
+        "US"
+      ]
+    },
+    "pain_points": [
+      "keeping track of daily health habits"
+    ],
+    "competitors": [],
+    "conversion_goal": "Start a free trial",
+    "channels_enabled": [
+      "seo",
+      "partnerships"
+    ],
+    "gross_margin": 0.8
+  },
+  "compliance": {
+    "regulated": true,
+    "category": "health",
+    "specialist_review": true,
+    "requirements": "Separate compliance review for every public item; follow Google Ads healthcare and medicines policies; no disease claims; no personalized ads based on health conditions.",
+    "restricted_audiences": [
+      "patients",
+      "health conditions"
+    ]
+  },
+  "budgets": {
+    "monthly_total": 0,
+    "channels": {}
+  },
+  "slug": "pristine",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "name": "AI Accounting",
+  "mode": "b2b",
+  "launch_order": 4,
+  "profile": {
+    "website": "https://accounting.example",
+    "description": "Office automation for accounting firms.",
+    "brand": {
+      "voice": "trustworthy, plain-spoken",
+      "primary_color": "#064e3b",
+      "accent_color": "#facc15"
+    },
+    "offers": [],
+    "icp": {
+      "summary": "small and mid-size accounting firms",
+      "industries": [
+        "accounting",
+        "bookkeeping",
+        "tax preparation"
+      ],
+      "min_employees": 3,
+      "max_employees": 200,
+      "regions": [
+        "US"
+      ],
+      "titles": [
+        "managing partner",
+        "partner",
+        "owner",
+        "practice manager"
+      ],
+      "intent_signals": [
+        "tax_season_hiring"
+      ]
+    },
+    "pain_points": [
+      "document chasing",
+      "manual bookkeeping prep"
+    ],
+    "competitors": [],
+    "conversion_goal": "Book a firm pilot demo",
+    "channels_enabled": [
+      "email",
+      "referrals"
+    ],
+    "gross_margin": 0.75,
+    "todo": "Set the offer price before launching: the marketing proposal gives none."
+  },
+  "compliance": {
+    "regulated": false,
+    "requirements": "No tax or legal advice in marketing."
+  },
+  "budgets": {
+    "monthly_total": 0,
+    "channels": {}
+  },
+  "slug": "accounting",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "name": "AI Education",
+  "mode": "both",
+  "launch_order": 5,
+  "profile": {
+    "website": "https://education.example",
+    "description": "Grading and practice tools for teachers and schools.",
+    "brand": {
+      "voice": "encouraging, teacher-first",
+      "primary_color": "#1f5fbf",
+      "accent_color": "#f97316"
+    },
+    "offers": [
+      {
+        "key": "teacher_pro",
+        "name": "Teacher Pro",
+        "price": 19.99,
+        "interval": "month",
+        "price_label": "$19.99/mo",
+        "description": "Grading support and practice generation; teachers approve every grade.",
+        "includes": [
+          "Answer-sheet grading",
+          "Practice builder"
+        ],
+        "note": "Proposed test price from the marketing proposal; not confirmed pricing."
+      }
+    ],
+    "icp": {
+      "summary": "K-12 teachers and school leaders",
+      "industries": [
+        "education",
+        "k-12"
+      ],
+      "regions": [
+        "US"
+      ],
+      "titles": [
+        "teacher",
+        "principal",
+        "curriculum director"
+      ]
+    },
+    "pain_points": [
+      "hours spent grading",
+      "creating differentiated practice"
+    ],
+    "competitors": [],
+    "conversion_goal": "Start a teacher pilot",
+    "channels_enabled": [
+      "seo",
+      "communities",
+      "email"
+    ],
+    "gross_margin": 0.8
+  },
+  "compliance": {
+    "regulated": false,
+    "requirements": "Market to adults (teachers, administrators) only. Student data is never used as an audience.",
+    "restricted_audiences": [
+      "students",
+      "pupils",
+      "parents of students"
+    ]
+  },
+  "budgets": {
+    "monthly_total": 750,
+    "channels": {
+      "seo": 350,
+      "communities": 150,
+      "email": 250
+    }
+  },
+  "slug": "education",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

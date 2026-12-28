@@ -1,0 +1,91 @@
+{
+  "name": "AI Recruitment",
+  "mode": "b2b",
+  "launch_order": 3,
+  "profile": {
+    "website": "https://recruitment.example",
+    "description": "Recruiting automation for employers and staffing agencies.",
+    "brand": {
+      "voice": "warm, professional, candidate-respectful",
+      "primary_color": "#1e3a8a",
+      "accent_color": "#f59e0b"
+    },
+    "offers": [
+      {
+        "key": "agency",
+        "name": "AI Recruitment for agencies",
+        "price": 999,
+        "interval": "month",
+        "price_label": "$999/mo",
+        "description": "Sourcing, screening support and interview scheduling with human decisions.",
+        "includes": [
+          "Talent pool search",
+          "Interview scheduling",
+          "Pipeline analytics"
+        ],
+        "note": "Proposed test price from the marketing proposal; not confirmed pricing."
+      }
+    ],
+    "icp": {
+      "summary": "employers and staffing agencies hiring technical roles",
+      "industries": [
+        "staffing",
+        "recruiting",
+        "software",
+        "healthcare staffing"
+      ],
+      "min_employees": 10,
+      "max_employees": 1000,
+      "regions": [
+        "US"
+      ],
+      "titles": [
+        "owner",
+        "head of talent",
+        "recruiting manager",
+        "managing director"
+      ],
+      "intent_signals": [
+        "many_open_roles",
+        "hiring_recruiters"
+      ],
+      "budget_employees_threshold": 20,
+      "min_budget_monthly": 999
+    },
+    "pain_points": [
+      "slow time to shortlist",
+      "recruiter hours spent scheduling"
+    ],
+    "competitors": [],
+    "conversion_goal": "Book a consultation",
+    "channels_enabled": [
+      "linkedin",
+      "email",
+      "seo"
+    ],
+    "gross_margin": 0.75
+  },
+  "compliance": {
+    "regulated": false,
+    "requirements": "Candidate data from the recruitment product is never used as a marketing audience.",
+    "restricted_audiences": [
+      "candidates",
+      "applicants"
+    ]
+  },
+  "budgets": {
+    "monthly_total": 1000,
+    "channels": {
+      "linkedin": 500,
+      "email": 250,
+      "seo": 250
+    }
+  },
+  "slug": "recruitment",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

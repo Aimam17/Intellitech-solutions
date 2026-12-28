@@ -1,0 +1,55 @@
+{
+  "name": "AI Video Clipping",
+  "mode": "b2b",
+  "launch_order": 7,
+  "profile": {
+    "website": "https://clipping.example",
+    "description": "Authorized clipping and editing for creators and brands.",
+    "brand": {
+      "voice": "energetic, creator-savvy",
+      "primary_color": "#111827",
+      "accent_color": "#ef4444"
+    },
+    "offers": [],
+    "icp": {
+      "summary": "creators and brands with long-form video",
+      "industries": [
+        "media",
+        "creator",
+        "brand"
+      ],
+      "titles": [
+        "creator",
+        "head of content",
+        "marketing manager"
+      ]
+    },
+    "pain_points": [
+      "turning long videos into shorts takes days"
+    ],
+    "competitors": [],
+    "conversion_goal": "Send work samples",
+    "channels_enabled": [
+      "partnerships",
+      "email",
+      "social"
+    ],
+    "gross_margin": 0.7,
+    "todo": "Set the offer price before launching: the marketing proposal gives none."
+  },
+  "compliance": {
+    "regulated": false,
+    "requirements": "Only clip content with the rights holder's authorization."
+  },
+  "budgets": {
+    "monthly_total": 0,
+    "channels": {}
+  },
+  "slug": "clipping",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

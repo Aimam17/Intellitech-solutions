@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MktFlow: sales portal</title>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<main id="main" tabindex="-1"><div id="view" aria-live="polite">Loading…</div></main>
+<script>
+let LEAD = null;
+const STAGES = ["discovered", "researched", "qualified", "outreach_approved", "contacted", "responded", "demo_booked", "proposal_sent", "negotiation", "closed_won", "closed_lost", "retention"];
+const LABELS = {icp_fit: "ICP fit", intent: "Intent", budget: "Budget", access: "Decision-maker access", timing: "Timing"};
+async function view() { return LEAD ? lead(LEAD) : list(); }
+async function list(q = "", band = "") {
+  const [leads, meetings] = await Promise.all([api(T(`/leads?${new URLSearchParams({...(q && {q}), ...(band && {band})})}`)), api(T("/meetings"))]);
+  $("#view").innerHTML = `<div class="two"><div class="card"><h2>Leads</h2>
+   <form id="filter" class="row"><input name="q" placeholder="Search company or email" value="${esc(q)}"><select name="band"><option value="">all bands</option>${["prioritize", "nurture", "low"].map(b => `<option ${b === band ? "selected" : ""}>${b}</option>`).join("")}</select><button class="secondary">Filter</button></form>
+   <p class="note">Scores are a heuristic (80+ prioritize, 60-79 nurture, below 60 low), not a purchase probability. Unknown factors stay unknown.</p>
+   <table><thead><tr><th>Company / contact</th><th class="num">Score</th><th>Stage</th><th>Source</th></tr></thead><tbody>
+   ${leads.map(l => `<tr><td><a href="#" data-l="${l.id}">${esc(l.account?.name || l.contact?.email || "lead")}</a><div class="note">${esc([l.contact?.first_name, l.contact?.last_name].filter(Boolean).join(" "))} ${esc(l.contact?.title || "")}</div></td>
+   <td class="num">${l.score == null ? "–" : l.score.toFixed(1)} <span class="tag ${l.band === "prioritize" ? "ok" : l.band === "nurture" ? "warn" : ""}">${esc(l.band || "")}</span></td>
+   <td>${esc(l.stage.replaceAll("_", " "))}</td><td class="note">${esc(l.source)}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">No leads.</td></tr>'}</tbody></table></div>
+  <div>
+   <div class="card"><h2>Upcoming meetings</h2>${meetings.map(m => `<div>${esc(new Date(m.starts_at + "Z").toLocaleString())} · ${esc(m.kind)} <span class="tag">${esc(m.status)}</span>
+     ${m.status === "booked" && can("marketer") ? `<button class="secondary" data-held="${m.id}">Held</button><button class="secondary" data-noshow="${m.id}">No-show</button>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}</div>
+   ${can("marketer") ? `<form class="card" id="imp"><h2>Import contacts</h2><p class="note">Authorized sources only. Patient, student and candidate records are refused. Suppressed contacts are skipped.</p>
+    <input type="file" name="file" accept=".csv" required aria-label="Contacts CSV"><label>Source<input name="source" required placeholder="e.g. Apollo export Dec 2026 (licensed)" style="width:100%"></label>
+    <label>Lawful basis<select name="basis"><option value="legitimate_interest_b2b">B2B legitimate interest (work addresses)</option><option value="consent">Consent (opted in)</option><option value="existing_customer">Existing customers</option></select></label>
+    <label>Consent wording (for consent imports)<input name="consent_text" style="width:100%"></label><p><button>Import</button></p>
+    <p class="note">Columns: email, first_name, last_name, title, company, domain, industry, employees, locations, region, note, note_source, signal, signal_detail, signal_source</p></form>
+   <div class="card"><h2>Suppression list</h2><form id="sup" class="row"><input name="value" placeholder="email or domain" required><select name="reason"><option>do_not_contact</option><option>opt_out</option><option>manual</option></select><button>Suppress</button></form><div id="sups" class="note"></div></div>` : ""}
+   ${can("manager") ? `<form class="card" id="spend"><h2>Spend</h2><p class="note">Ad platform exports (date, channel, campaign_code, amount, impressions, clicks). Caps pause campaigns automatically.</p>
+    <input type="file" name="file" accept=".csv" required aria-label="Spend CSV"><p><button>Import spend</button></p></form>` : ""}
+  </div></div>`;
+  document.querySelectorAll("[data-l]").forEach(a => a.onclick = e => { e.preventDefault(); LEAD = a.dataset.l; view(); });
+  $("#filter").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); run(() => list(f.q, f.band)); };
+  document.querySelectorAll("[data-held],[data-noshow]").forEach(b => b.onclick = () => run(async () => {
+    await api(T(`/meetings/${b.dataset.held || b.dataset.noshow}`), {method: "PATCH", json: {status: b.dataset.held ? "held" : "no_show"}}); list(); }));
+  $("#imp") && ($("#imp").onsubmit = e => { e.preventDefault(); run(async () => { const fd = new FormData(e.target); if (!fd.get("consent_text")) fd.delete("consent_text");
+    await api(T("/contacts/import"), {method: "POST", body: fd}); toast("Importing and scoring"); await wait(2000); list(); }); });
+  if ($("#sup")) { const sups = await api(T("/suppressions")); $("#sups").innerHTML = sups.slice(0, 20).map(s => `${esc(s.value)} (${esc(s.reason)})`).join(", ") || "Empty.";
+    $("#sup").onsubmit = e => { e.preventDefault(); run(async () => { await api(T("/suppressions"), {method: "POST", json: Object.fromEntries(new FormData(e.target))}); list(); }); }; }
+  $("#spend") && ($("#spend").onsubmit = e => { e.preventDefault(); run(async () => { await api(T("/spend/import"), {method: "POST", body: new FormData(e.target)}); toast("Importing spend"); }); });
+}
+async function lead(id) {
+  const l = await api(T(`/leads/${id}`));
+  const f = l.factors || {};
+  $("#view").innerHTML = `<p><a href="#" id="back">← Leads</a></p><div class="two"><div>
+   <div class="card"><h2>${esc(l.account?.name || l.contact?.email)} <span class="tag">${esc(l.stage.replaceAll("_", " "))}</span></h2>
+    <div class="note">${esc([l.contact?.first_name, l.contact?.last_name].filter(Boolean).join(" "))} · ${esc(l.contact?.title || "")} · ${esc(l.contact?.email || "erased")} · source ${esc(l.contact?.source || "")} · basis ${esc(l.contact?.lawful_basis || "")}</div>
+    ${(l.contact?.evidence || []).map(e => `<div class="note">Fact: ${esc(e.text)} <i>(${esc(e.source)})</i></div>`).join("")}
+    ${(l.account?.signals || []).map(s => `<div class="note">Signal: ${esc(s.type)} ${esc(s.detail || "")} <i>(${esc(s.source)})</i></div>`).join("")}
+    ${can("marketer") ? `<div class="row" style="margin-top:8px"><label class="row" style="margin:0">Stage <select id="stage">${STAGES.map(s => `<option ${s === l.stage ? "selected" : ""}>${s}</option>`).join("")}</select></label></div>` : ""}</div>
+   <div class="card"><h2>Qualification ${l.score == null ? "" : l.score.toFixed(1)} <span class="tag">${esc(l.band || "")}</span></h2>
+    <table><thead><tr><th>Factor</th><th class="num">Weight</th><th class="num">Value</th><th>Evidence</th></tr></thead><tbody>
+    ${Object.keys(LABELS).map(k => `<tr><td>${LABELS[k]}</td><td class="num">${Math.round(l.weights[k] * 100)}%</td><td class="num">${f[k]?.value == null ? '<span class="tag warn">unknown</span>' : f[k].value}</td>
+    <td class="note">${esc(f[k]?.evidence || "")} ${f[k]?.by?.startsWith("user:") ? "· " + esc(f[k].by.slice(5)) : ""}</td></tr>`).join("")}</tbody></table>
+    <p class="note">${(l.flags || []).map(esc).join(" · ")}${f._potential_max != null ? ` · up to ${f._potential_max} once unknowns are known` : ""}</p>
+    ${can("marketer") ? `<form id="factor" class="row"><select name="factor">${Object.entries(LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+     <input name="value" type="number" min="0" max="100" placeholder="0-100" required style="width:90px"><input name="evidence" placeholder="Evidence (what they said or did)" required size="30"><button>Set</button></form>` : ""}</div>
+   <div class="card"><h2>Messages</h2>${(l.messages || []).map(m => `<div class="card"><div class="note">${m.direction === "in" ? "From them" : "To them"} · ${esc(m.created_at.slice(0, 16))} · ${esc(m.status)}${m.classification ? " · " + esc(m.classification) : ""}</div>
+    <b>${esc(m.subject || "")}</b><pre>${esc(m.body)}</pre></div>`).join("") || '<p class="muted">None.</p>'}
+    ${can("marketer") && l.contact?.email ? `<form id="reply"><label>Subject<input name="subject" required style="width:100%"></label><label>Reply<textarea name="body" rows="4" required style="width:100%"></textarea></label><p><button>Send reply</button></p></form>` : ""}</div>
+  </div><div>
+   <div class="card"><h2>Meetings</h2>${l.meetings.map(m => `<div>${esc(new Date(m.starts_at + "Z").toLocaleString())} · ${esc(m.kind)} · ${esc(m.status)}</div>`).join("") || '<p class="muted">None.</p>'}
+    ${can("marketer") ? `<form id="meet" class="row"><input type="datetime-local" name="starts_at" required aria-label="Start"><select name="kind"><option>demo</option><option>assessment</option><option>consultation</option><option>pilot_call</option></select><button>Book</button></form>` : ""}</div>
+   <div class="card"><h2>Proposals</h2>${l.proposals.map(p => `<div class="row"><b>${esc(p.number)}</b> ${money(p.price)}/${esc(p.interval)} <span class="tag">${esc(p.status)}</span>
+    <button class="secondary" data-pdf="${p.id}">PDF</button>${p.status === "draft" && can("marketer") ? `<button data-send="${p.id}">${can("manager") ? "Approve &amp; send" : "Request send"}</button>` : ""}
+    ${p.status === "sent" && can("marketer") ? `<button class="secondary" data-won="${p.id}">Won</button><button class="secondary" data-lost="${p.id}">Lost</button>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}
+    ${can("marketer") ? `<button id="newprop">Draft proposal from the configured offer</button>` : ""}</div>
+   ${can("manager") && l.contact ? `<div class="card"><h2>Privacy</h2><button class="secondary" id="export">Export this person's data</button> <button class="danger" id="erase">Erase this person</button>
+    <p class="note">Erasure deletes their details and messages and keeps their email on the suppression list so they are never contacted again.</p></div>` : ""}
+  </div></div>`;
+  $("#back").onclick = e => { e.preventDefault(); LEAD = null; view(); };
+  $("#stage") && ($("#stage").onchange = e => run(async () => { await api(T(`/leads/${id}`), {method: "PATCH", json: {stage: e.target.value}}); toast("Updated"); }));
+  $("#factor") && ($("#factor").onsubmit = e => { e.preventDefault(); run(async () => { const fd = Object.fromEntries(new FormData(e.target)); fd.value = Number(fd.value);
+    await api(T(`/leads/${id}/factors`), {method: "PUT", json: fd}); await wait(1200); lead(id); }); });
+  $("#reply") && ($("#reply").onsubmit = e => { e.preventDefault(); run(async () => { const r = await api(T(`/leads/${id}/reply`), {method: "POST", json: Object.fromEntries(new FormData(e.target))});
+    toast(r.status === "approved" ? "Sending" : "Waiting for approval"); await wait(1500); lead(id); }); });
+  $("#meet") && ($("#meet").onsubmit = e => { e.preventDefault(); run(async () => { const fd = Object.fromEntries(new FormData(e.target));
+    await api(T(`/leads/${id}/meetings`), {method: "POST", json: {starts_at: new Date(fd.starts_at).toISOString(), kind: fd.kind}}); lead(id); }); });
+  $("#newprop") && ($("#newprop").onclick = () => run(async () => { await api(T(`/leads/${id}/proposals`), {method: "POST", json: {}}); toast("Drafting"); await wait(2000); lead(id); }));
+  document.querySelectorAll("[data-pdf]").forEach(b => b.onclick = () => run(() => openBlob(T(`/proposals/${b.dataset.pdf}/pdf`))));
+  document.querySelectorAll("[data-send]").forEach(b => b.onclick = () => run(async () => { const r = await api(T(`/proposals/${b.dataset.send}/send`), {method: "POST"}); toast(r.status); await wait(1500); lead(id); }));
+  document.querySelectorAll("[data-won],[data-lost]").forEach(b => b.onclick = () => run(async () => {
+    await api(T(`/proposals/${b.dataset.won || b.dataset.lost}/outcome`), {method: "POST", json: {won: !!b.dataset.won, reason: b.dataset.lost ? prompt("Why lost?") : null}}); lead(id); }));
+  $("#export") && ($("#export").onclick = () => run(async () => { const d = await api(T(`/contacts/${l.contact.id}/export`));
+    Object.assign(document.createElement("a"), {href: URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], {type: "application/json"})), download: "contact-export.json"}).click(); }));
+  $("#erase") && ($("#erase").onclick = () => run(async () => { if (!confirm("Erase this person? This cannot be undone.")) return;
+    await api(T(`/contacts/${l.contact.id}`), {method: "DELETE", json: {reason: prompt("Reason (e.g. erasure request)") || "erasure request"}}); lead(id); }));
+}
+shell("/sales", view);
+</script>
+</body>
+</html>

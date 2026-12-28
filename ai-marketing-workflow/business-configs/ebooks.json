@@ -1,0 +1,69 @@
+{
+  "name": "AI E-commerce E-books",
+  "mode": "b2c",
+  "launch_order": 6,
+  "profile": {
+    "website": "https://books.example",
+    "description": "Original illustrated story bundles for children, sold to parents and educators.",
+    "brand": {
+      "voice": "playful, kind, parent-directed",
+      "primary_color": "#7c3aed",
+      "accent_color": "#f472b6"
+    },
+    "offers": [
+      {
+        "key": "bundle",
+        "name": "Story bundle",
+        "price": 10.99,
+        "interval": "once",
+        "price_label": "$10.99",
+        "description": "A bundle of original illustrated stories.",
+        "includes": [
+          "EPUB and PDF",
+          "Read-aloud friendly"
+        ],
+        "note": "Proposed test price from the marketing proposal; not confirmed pricing."
+      }
+    ],
+    "icp": {
+      "summary": "parents and educators of young children",
+      "regions": [
+        "US"
+      ]
+    },
+    "pain_points": [
+      "finding fresh bedtime stories"
+    ],
+    "competitors": [],
+    "conversion_goal": "Buy the bundle",
+    "channels_enabled": [
+      "amazon",
+      "shopify",
+      "pinterest",
+      "social"
+    ],
+    "gross_margin": 0.7
+  },
+  "compliance": {
+    "regulated": false,
+    "requirements": "Adult-directed marketing only; no ads targeted at children (COPPA).",
+    "restricted_audiences": [
+      "children"
+    ]
+  },
+  "budgets": {
+    "monthly_total": 500,
+    "channels": {
+      "pinterest": 200,
+      "social": 150,
+      "amazon": 150
+    }
+  },
+  "slug": "ebooks",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

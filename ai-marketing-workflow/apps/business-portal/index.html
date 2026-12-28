@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MktFlow: business portal</title>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<main id="main" tabindex="-1"><div id="view" aria-live="polite">Loading…</div></main>
+<script>
+async function view() {
+  const [b, claims, notes] = await Promise.all([api(T("")), api(T("/claims")), api(T("/research"))]);
+  const p = b.profile || {}, s = b.sender || {};
+  $("#view").innerHTML = `
+  <div class="two"><div>
+   <div class="card"><h2>${esc(b.name)} <span class="tag">${esc(b.mode)}</span> ${b.compliance?.regulated ? '<span class="tag warn">regulated: compliance review</span>' : ""}</h2>
+    <h3>Onboarding checklist</h3>${b.checklist.map(c => `<div><span class="tag ${c.done ? "ok" : "warn"}">${c.done ? "done" : "to do"}</span> ${esc(c.item)}</div>`).join("")}
+    ${p.todo ? `<p class="note">${esc(p.todo)}</p>` : ""}</div>
+   ${can("manager") ? `<form class="card" id="sender"><h2>Sender (required before any outreach)</h2>
+    <label>From name<input name="from_name" value="${esc(s.from_name)}" required></label><label>From email (verified in SES)<input name="from_email" type="email" value="${esc(s.from_email)}" required></label>
+    <label>Reply-to<input name="reply_to" type="email" value="${esc(s.reply_to)}"></label><label>Postal address (shown in every email)<input name="postal_address" value="${esc(s.postal_address)}" required size="50"></label>
+    <p><button>Save sender</button></p></form>
+   <form class="card" id="prof"><h2>Brand, offers, ICP, channels</h2><p class="note">Offers carry the prices content may quote. Prices from the proposal are test prices until confirmed.</p>
+    <textarea class="code" name="profile" aria-label="Profile JSON">${esc(JSON.stringify(p, null, 1))}</textarea>
+    <h3>Budgets (monthly caps, USD)</h3><p class="note">Raising a cap needs the owner. Spend stops at the cap.</p>
+    <textarea class="code" name="budgets" style="min-height:90px" aria-label="Budgets JSON">${esc(JSON.stringify(b.budgets || {}, null, 1))}</textarea>
+    <h3>Compliance</h3><textarea class="code" name="compliance" style="min-height:90px" aria-label="Compliance JSON">${esc(JSON.stringify(b.compliance || {}, null, 1))}</textarea>
+    <h3>Demo booking</h3><textarea class="code" name="booking" style="min-height:70px" aria-label="Booking JSON">${esc(JSON.stringify(b.booking || {}, null, 1))}</textarea>
+    <p><button>Save configuration</button></p></form>` : ""}
+  </div><div>
+   <div class="card"><h2>Pause switch</h2>${b.paused ? `<p><span class="tag bad">paused</span> ${esc(b.paused_reason)}</p>${can("manager") ? '<button id="resume">Resume</button>' : ""}`
+     : `<p class="note">Stops outbound email, social posts and launches at once. Anyone from marketer up may pull it.</p>${can("marketer") ? '<button class="danger" id="pause">Pause this business</button>' : ""}`}
+    <p class="note">Booking page: <a href="/book/${esc(b.slug)}">/book/${esc(b.slug)}</a></p></div>
+   <div class="card"><h2>Approved claims</h2><p class="note">Content may state only these (figures, results, testimonials), with their evidence.</p>
+    ${claims.map(c => `<div style="margin-bottom:6px"><span class="tag ${c.status === "approved" ? "ok" : ""}">${esc(c.kind)} · ${esc(c.status)}</span> ${esc(c.text)}
+     <div class="note">Evidence: ${esc(c.evidence)} · ${esc(c.approved_by)}${c.expires_on ? " · expires " + esc(c.expires_on) : ""}</div>
+     ${can("manager") && c.status === "approved" ? `<button class="secondary" data-retire="${c.id}">Retire</button>` : ""}</div>`).join("") || '<p class="muted">None yet.</p>'}
+    ${can("manager") ? `<form id="claim"><label>Claim<input name="text" required style="width:100%"></label><label>Kind<select name="kind"><option>claim</option><option>statistic</option><option>case_study</option><option>testimonial</option></select></label>
+     <label>Evidence (source; testimonials need the customer's permission)<input name="evidence" required style="width:100%"></label><label>Expires<input name="expires_on" type="date"></label><p><button>Approve claim</button></p></form>` : ""}</div>
+   <div class="card"><h2>Market research</h2>${notes.map(n => `<details><summary>${esc(n.title)} <span class="tag">${esc(n.kind)}</span> <span class="tag ${n.verified ? "ok" : "warn"}">${n.verified ? "verified" : "unverified"}</span></summary>
+     <pre>${esc(n.body)}</pre><div class="note">Sources: ${esc((n.sources || []).join("; ") || "none")}</div>${!n.verified && can("manager") ? `<button class="secondary" data-verify="${n.id}">Mark verified</button>` : ""}</details>`).join("") || '<p class="muted">No notes.</p>'}
+    ${can("marketer") ? `<form id="note"><label>Kind<select name="kind"><option>trend</option><option>competitor</option><option>market</option></select></label><label>Title<input name="title" required></label>
+     <label>Notes<textarea name="body" rows="3" style="width:100%" required></textarea></label><label>Sources (one per line)<textarea name="sources" rows="2" style="width:100%"></textarea></label>
+     <p class="row"><button>Add note</button><button type="button" class="secondary" id="brief">Draft research brief</button></p></form>` : ""}</div>
+   ${can("manager") ? `<div class="card"><h2>Team</h2><div id="team"></div><form id="mem" class="row"><input name="email" type="email" placeholder="email" required>
+    <select name="role"><option>viewer</option><option>marketer</option><option>manager</option><option>owner</option></select>
+    <label class="row" style="margin:0"><input type="checkbox" name="compliance_reviewer"> compliance reviewer</label><button>Save</button></form></div>` : ""}
+   ${can("owner") ? `<div class="card"><h2>Product events</h2><p class="note">Your products send lead.created, sale.completed and other events signed with this secret. Rotating shows a new secret once.</p>
+    <button class="secondary" id="ingest">Generate a new event secret</button><pre id="ingestout" hidden></pre></div>` : ""}
+  </div></div>`;
+  const parse = (v, name) => { try { return JSON.parse(v); } catch (e) { throw new Error(`${name}: ${e.message}`); } };
+  $("#sender") && ($("#sender").onsubmit = e => { e.preventDefault(); run(async () => { await api(T(""), {method: "PATCH", json: {sender: Object.fromEntries(new FormData(e.target))}}); toast("Saved"); view(); }); });
+  $("#prof") && ($("#prof").onsubmit = e => { e.preventDefault(); run(async () => { const f = new FormData(e.target);
+    await api(T(""), {method: "PATCH", json: {profile: parse(f.get("profile"), "profile"), budgets: parse(f.get("budgets"), "budgets"),
+      compliance: parse(f.get("compliance"), "compliance"), booking: parse(f.get("booking"), "booking")}}); toast("Saved"); view(); }); });
+  $("#pause") && ($("#pause").onclick = () => run(async () => { const reason = prompt("Why are you pausing?"); if (!reason) return; await api(T("/pause"), {method: "POST", json: {reason}}); location.reload(); }));
+  $("#resume") && ($("#resume").onclick = () => run(async () => { await api(T("/resume"), {method: "POST"}); location.reload(); }));
+  $("#claim") && ($("#claim").onsubmit = e => { e.preventDefault(); run(async () => { const f = Object.fromEntries(new FormData(e.target)); if (!f.expires_on) delete f.expires_on;
+    await api(T("/claims"), {method: "POST", json: f}); view(); }); });
+  document.querySelectorAll("[data-retire]").forEach(x => x.onclick = () => run(async () => { await api(T(`/claims/${x.dataset.retire}/retire`), {method: "POST"}); view(); }));
+  document.querySelectorAll("[data-verify]").forEach(x => x.onclick = () => run(async () => { await api(T(`/research/${x.dataset.verify}/verify`), {method: "POST"}); view(); }));
+  $("#note") && ($("#note").onsubmit = e => { e.preventDefault(); run(async () => { const f = Object.fromEntries(new FormData(e.target));
+    f.sources = f.sources.split("\n").map(x => x.trim()).filter(Boolean); await api(T("/research/notes"), {method: "POST", json: f}); view(); }); });
+  $("#brief") && ($("#brief").onclick = () => run(async () => { await api(T("/research/brief"), {method: "POST"}); toast("Drafting the brief"); await wait(2500); view(); }));
+  if ($("#team")) { const ms = await api(T("/members")); $("#team").innerHTML = `<table>${ms.map(m => `<tr><td>${esc(m.email)}</td><td>${esc(m.role)}${m.compliance_reviewer ? " · compliance" : ""}</td></tr>`).join("")}</table>`;
+    $("#mem").onsubmit = e => { e.preventDefault(); run(async () => { const f = new FormData(e.target);
+      await api(T("/members"), {method: "PUT", json: {email: f.get("email"), role: f.get("role"), compliance_reviewer: !!f.get("compliance_reviewer")}}); view(); }); }; }
+  $("#ingest") && ($("#ingest").onclick = () => run(async () => { if (!confirm("The current secret stops working. Continue?")) return; const r = await api(T("/ingest-key"), {method: "POST"});
+    $("#ingestout").hidden = false; $("#ingestout").textContent = `POST ${r.endpoint}\n${r.signature}\nsecret: ${r.secret}`; }));
+}
+shell("/portal", view);
+</script>
+</body>
+</html>

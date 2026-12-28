@@ -1,0 +1,92 @@
+{
+  "name": "AI DevSecOps",
+  "mode": "b2b",
+  "launch_order": 2,
+  "profile": {
+    "website": "https://devsecops.example",
+    "description": "DevSecOps automation and security for cloud and SaaS teams.",
+    "brand": {
+      "voice": "technical, precise, no hype",
+      "primary_color": "#0f172a",
+      "accent_color": "#22c55e"
+    },
+    "offers": [
+      {
+        "key": "platform",
+        "name": "AI DevSecOps platform",
+        "price": 2500,
+        "interval": "month",
+        "price_label": "$2,500/mo",
+        "description": "Pipeline security, policy as code and multicloud guardrails.",
+        "includes": [
+          "Security assessment",
+          "Pipeline hardening",
+          "Compliance evidence"
+        ],
+        "note": "Proposed test price from the marketing proposal; not confirmed pricing."
+      }
+    ],
+    "icp": {
+      "summary": "CTOs and platform teams at cloud and SaaS companies",
+      "industries": [
+        "software",
+        "saas",
+        "fintech",
+        "cloud services"
+      ],
+      "min_employees": 20,
+      "max_employees": 2000,
+      "regions": [
+        "US",
+        "CA",
+        "UK"
+      ],
+      "titles": [
+        "cto",
+        "vp engineering",
+        "head of platform",
+        "devops lead",
+        "ciso"
+      ],
+      "intent_signals": [
+        "hiring_devops",
+        "security_incident_news",
+        "compliance_deadline"
+      ],
+      "budget_employees_threshold": 50,
+      "min_budget_monthly": 2500
+    },
+    "pain_points": [
+      "manual security reviews slowing releases",
+      "audit evidence collection",
+      "cloud misconfigurations"
+    ],
+    "competitors": [],
+    "conversion_goal": "Book a technical assessment",
+    "channels_enabled": [
+      "seo",
+      "linkedin",
+      "email"
+    ],
+    "gross_margin": 0.75
+  },
+  "compliance": {
+    "regulated": false,
+    "requirements": "No security claims without evidence; no fear-based messaging."
+  },
+  "budgets": {
+    "monthly_total": 1250,
+    "channels": {
+      "linkedin": 600,
+      "seo": 350,
+      "email": 300
+    }
+  },
+  "slug": "devsecops",
+  "sender": {
+    "from_name": "",
+    "from_email": "",
+    "reply_to": "",
+    "postal_address": ""
+  }
+}

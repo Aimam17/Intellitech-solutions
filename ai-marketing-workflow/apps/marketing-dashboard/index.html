@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MktFlow: marketing command center</title>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<main id="main" tabindex="-1"><div id="view" aria-live="polite">Loading…</div></main>
+<script>
+async function view() {
+  const [port, cc, recs] = await Promise.all([api("/portfolio"), api(T("/command-center")), api(T("/recommendations"))]);
+  const k = cc.kpis, t = port.totals;
+  const maxRev = Math.max(1, ...port.trend.map(m => Math.max(+m.revenue, +m.spend)));
+  const bars = port.trend.map((m, i) => `<g transform="translate(${30 + i * 70},0)"><rect x="0" y="${150 - 130 * m.revenue / maxRev}" width="26" height="${130 * m.revenue / maxRev}" fill="#0f766e"><title>${esc(m.month)} revenue ${money(m.revenue)}</title></rect>
+    <rect x="28" y="${150 - 130 * m.spend / maxRev}" width="26" height="${130 * m.spend / maxRev}" fill="#9ca3af"><title>${esc(m.month)} spend ${money(m.spend)}</title></rect>
+    <text x="27" y="168" text-anchor="middle" font-size="11" fill="#5b6474">${esc(m.month.slice(5))}</text></g>`).join("");
+  $("#view").innerHTML = `
+  <div class="card"><h2>Portfolio (last 30 days)</h2><div class="grid">${[["Attributed revenue", money(t.revenue)], ["Marketing expense", money(t.spend)], ["Leads", t.leads],
+    ["Qualified leads", t.qualified], ["Demos booked", t.demos], ["New customers", t.customers], ["Cost per lead", money(port.cost_per_lead)],
+    ["Revenue / spend", port.revenue_per_spend == null ? "–" : port.revenue_per_spend + "x"]].map(([a, b]) => `<div class="kpi"><b>${esc(b)}</b><span>${a}</span></div>`).join("")}</div>
+   <p class="note">${esc(port.note)}</p>
+   <div class="two"><table><thead><tr><th>Business</th><th class="num">Revenue</th><th class="num">Spend</th><th class="num">Leads</th><th class="num">Customers</th></tr></thead>
+   <tbody>${port.businesses.map(b => `<tr><td>${esc(b.business)} ${b.paused ? '<span class="tag bad">paused</span>' : ""}</td><td class="num">${money(b.revenue)}</td>
+   <td class="num">${money(b.spend)}</td><td class="num">${b.leads}</td><td class="num">${b.customers}</td></tr>`).join("")}</tbody></table>
+   <figure style="margin:0"><svg viewBox="0 0 460 175" role="img" aria-label="Six-month attributed revenue and spend">${bars}</svg>
+   <figcaption class="note"><span style="color:#0f766e">■</span> attributed revenue <span style="color:#9ca3af">■</span> marketing expense</figcaption></figure></div></div>
+  <div class="card"><h2>${esc(cc.business)} command center ${cc.paused ? `<span class="tag bad">paused: ${esc(cc.paused_reason)}</span>` : ""}</h2>
+   <div class="grid">${[["Attributed revenue", money(k.attributed_revenue)], ["Expense", money(k.marketing_expense)], ["Leads", k.leads], ["Qualified rate", pct(k.qualified_rate)],
+    ["Demos", k.demos_booked], ["Customers", k.new_customers], ["CAC", money(k.cac)], ["MRR", money(k.mrr)], ["Churn", pct(k.churn_rate)], ["LTV", money(k.ltv)],
+    ["Proposal win rate", pct(k.proposal_win_rate)], ["Sales cycle", k.sales_cycle_days == null ? "–" : k.sales_cycle_days + " days"], ["Approvals waiting", k.approval_backlog],
+    ["Agent failure rate", pct(k.agent_failure_rate)]].map(([a, b]) => `<div class="kpi"><b>${esc(b)}</b><span>${a}</span></div>`).join("")}</div></div>
+  <div class="two"><div>
+   <div class="card"><h2>Pipeline</h2>${cc.pipeline.map(p => `<div class="row" style="margin:3px 0"><span style="width:150px">${esc(p.stage.replaceAll("_", " "))}</span>
+     <div class="bar" style="flex:1"><i style="width:${100 * p.count / Math.max(1, ...cc.pipeline.map(x => x.count))}%"></i></div><b style="width:40px;text-align:right">${p.count}</b></div>`).join("")}</div>
+   <div class="card"><h2>Channels</h2><table><thead><tr><th>Channel</th><th class="num">Spend</th><th class="num">Revenue</th><th class="num">Leads</th><th class="num">CPL</th><th class="num">CAC</th><th class="num">Rev/spend</th><th>Sample</th></tr></thead>
+    <tbody>${k.channels.map(c => `<tr><td>${esc(c.channel)}</td><td class="num">${money(c.spend)}</td><td class="num">${money(c.revenue)}</td><td class="num">${c.leads}</td>
+    <td class="num">${money(c.cost_per_lead)}</td><td class="num">${money(c.cac)}</td><td class="num">${c.revenue_per_spend ?? "–"}</td>
+    <td><span class="tag ${c.sample === "ok" ? "ok" : "warn"}">${esc(c.sample)}</span></td></tr>`).join("") || '<tr><td colspan="8" class="muted">No data yet.</td></tr>'}</tbody></table>
+    <p class="note">${esc(k.note)}</p></div>
+   <div class="card"><h2>Live agents</h2><table><tbody>${cc.agents.map(a => `<tr><td><b>${esc(a.title)}</b><div class="note">${esc(a.responsibilities)}</div></td>
+    <td><span class="tag ${a.state === "attention" || a.paused ? "bad" : a.state === "working" ? "ok" : ""}">${esc(a.state)}</span></td>
+    <td class="note">${Object.entries(a.jobs).map(([s, n]) => `${s} ${n}`).join(", ") || "no jobs"}<br>AI ${money(a.spend_this_month_usd)}</td></tr>`).join("")}</tbody></table></div>
+  </div><div>
+   <div class="card"><h2>Approval queue</h2>${cc.approvals.map(a => `<div style="margin-bottom:10px"><b>${esc(a.action)}</b><div>${esc(a.summary)}</div>
+    <div class="note">needs ${esc(a.required_role)} · from ${esc(a.requested_by)}</div><div class="row"><button data-ap="${a.id}" data-ok="1">Approve</button>
+    <button class="secondary" data-ap="${a.id}" data-ok="0">Reject</button></div></div>`).join("") || '<p class="muted">Nothing waiting.</p>'}</div>
+   <div class="card"><h2>Recommendations</h2><p class="note">Suggestions only: nothing changes until a person approves it through the normal controls.</p>
+    ${recs.map(r => `<div style="margin-bottom:8px"><b>${esc(r.title)}</b><div class="note">${esc(r.body)}</div>${can("manager") ? `<div class="row"><button class="secondary" data-rec="${r.id}" data-ok="1">Accept</button><button class="secondary" data-rec="${r.id}" data-ok="0">Dismiss</button></div>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}</div>
+   <div class="card"><h2>Alerts</h2>${cc.notifications.map(n => `<div class="row" style="justify-content:space-between"><span>${esc(n.title)}</span><button class="secondary" data-dis="${n.id}">Dismiss</button></div>`).join("") || '<p class="muted">None.</p>'}</div>
+   <form class="card" id="calc"><h2>Unit economics scenario</h2>
+    <div class="grid">${[["prospects", 1000], ["qualified_rate", 0.1], ["close_rate", 0.1], ["price_monthly", 499], ["months", 6], ["acquisition_spend", 1500], ["gross_margin", 0.75]]
+      .map(([n, v]) => `<label>${n.replaceAll("_", " ")}<input name="${n}" type="number" step="any" value="${v}"></label>`).join("")}</div>
+    <p><button>Calculate</button></p><div id="calcout" class="note"></div></form>
+  </div></div>`;
+  document.querySelectorAll("[data-ap]").forEach(b => b.onclick = () => run(async () => {
+    await api(T(`/approvals/${b.dataset.ap}`), {method: "POST", json: {approve: b.dataset.ok === "1", note: b.dataset.ok === "1" ? null : prompt("Reason") || ""}});
+    toast("Recorded"); view(); }));
+  document.querySelectorAll("[data-rec]").forEach(b => b.onclick = () => run(async () => { await api(T(`/recommendations/${b.dataset.rec}`), {method: "POST", json: {approve: b.dataset.ok === "1"}}); view(); }));
+  document.querySelectorAll("[data-dis]").forEach(b => b.onclick = () => run(async () => { await api(T(`/notifications/${b.dataset.dis}/dismiss`), {method: "POST"}); view(); }));
+  $("#calc").onsubmit = e => { e.preventDefault(); run(async () => {
+    const f = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)]));
+    const r = await api("/economics/cohort", {method: "POST", json: f});
+    $("#calcout").innerHTML = `${r.customers} customers · MRR ${money(r.mrr)} · gross revenue ${money(r.gross_revenue)} · spend-only CAC ${money(r.spend_only_cac)} · contribution after spend ${money(r.contribution_after_spend)}<br>${esc(r.note)}`; }); };
+}
+shell("/", view);
+</script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MktFlow: creative studio</title>
+<script src="/static/common.js"></script>
+</head>
+<body>
+<main id="main" tabindex="-1"><div id="view" aria-live="polite">Loading…</div></main>
+<script>
+let CAMP = null;
+const KINDS = ["email", "landing_page", "social_post", "article", "ad", "script", "sales_deck"];
+async function view() { return CAMP ? campaign(CAMP) : list(); }
+async function list() {
+  const [camps, biz, assets, kws] = await Promise.all([api(T("/campaigns")), api(T("")), api(T("/assets")), api(T("/keywords"))]);
+  const channels = biz.profile?.channels_enabled || [];
+  $("#view").innerHTML = `<div class="two"><div>
+   <div class="card"><h2>Campaigns</h2><table><thead><tr><th>Campaign</th><th>Kind</th><th>Status</th><th class="num">Cap</th><th class="num">Spent</th><th class="num">Leads</th></tr></thead><tbody>
+    ${camps.map(c => `<tr><td><a href="#" data-c="${c.id}">${esc(c.name)}</a><div class="note">${esc(c.code)}</div></td><td>${esc(c.kind)}</td>
+    <td><span class="tag ${c.status === "active" ? "ok" : c.status === "paused" ? "bad" : ""}">${esc(c.status)}</span></td><td class="num">${money(c.budget_cap)}</td>
+    <td class="num">${money(c.spent)}</td><td class="num">${c.leads}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">No campaigns yet.</td></tr>'}</tbody></table></div>
+   <div class="card"><h2>Creative assets</h2><div class="grid">${assets.map(a => `<figure style="margin:0">${a.kind === "image" ? `<img data-asset="${a.id}" alt="${esc(a.title)}" style="width:100%;border-radius:6px;border:1px solid var(--line)">` : `<div class="tag">${esc(a.kind)}</div>`}
+    <figcaption class="note">${esc(a.title)} · ${esc(a.origin)} v${a.version}${a.label ? " · " + esc(a.label) : ""}${a.rights_expire_on ? " · rights to " + esc(a.rights_expire_on) : ""}</figcaption></figure>`).join("") || '<p class="muted">None yet.</p>'}</div>
+    ${can("marketer") ? `<form id="render" class="row" style="margin-top:8px"><input name="headline" placeholder="Headline (approved claims only)" required size="34"><input name="subline" placeholder="Subline" size="26">
+     <select name="format"><option>landscape</option><option>square</option><option>portrait</option></select><input name="label" placeholder="Label, e.g. Illustrative concept" size="22"><button>Render card</button></form>
+     <form id="upload" class="row" style="margin-top:8px"><input type="file" name="file" required aria-label="Asset file"><input name="title" placeholder="Title" required>
+     <select name="origin"><option value="owned">owned</option><option value="licensed">licensed</option></select><input name="license" placeholder="Licence terms (licensed)"><input type="date" name="rights_expire_on" aria-label="Rights expire"><button>Upload</button></form>` : ""}</div>
+  </div><div>
+   ${can("marketer") ? `<form class="card" id="newc"><h2>New campaign</h2><label>Name<input name="name" required style="width:100%"></label>
+    <label>Kind<select name="kind">${["b2b_outreach", "b2c_acquisition", "content", "ads", "launch", "retention"].map(k => `<option>${k}</option>`).join("")}</select></label>
+    <label>Channels</label><div class="row">${channels.map(c => `<label class="row" style="margin:0"><input type="checkbox" name="channels" value="${esc(c)}"> ${esc(c)}</label>`).join("")}</div>
+    <label>Offer<select name="offer"><option value="">none</option>${(biz.profile?.offers || []).map(o => `<option value="${esc(o.key)}">${esc(o.name)} (${esc(o.price_label)})</option>`).join("")}</select></label>
+    <label>Objective<textarea name="objective" rows="2" style="width:100%"></textarea></label><label>Hypothesis (what this tests)<input name="hypothesis" style="width:100%"></label>
+    <label>Audience: lead bands</label><div class="row">${["prioritize", "nurture", "low"].map(b => `<label class="row" style="margin:0"><input type="checkbox" name="bands" value="${b}" ${b !== "low" ? "checked" : ""}> ${b}</label>`).join("")}</div>
+    <label>Budget cap (USD; at most the monthly budget ${money(biz.budgets?.monthly_total)})<input name="budget_cap" type="number" min="0" value="0"></label>
+    <p><button>Create</button></p></form>` : ""}
+   <div class="card"><h2>SEO keywords</h2><table><thead><tr><th>Keyword</th><th class="num">Volume</th><th class="num">Pos.</th><th></th></tr></thead><tbody>
+    ${kws.slice(0, 30).map(k => `<tr><td>${esc(k.keyword)}<div class="note">${esc(k.intent || "")}</div></td><td class="num">${k.volume ?? "–"}</td><td class="num">${k.position ?? "–"}</td>
+    <td>${can("marketer") ? `<button class="secondary" data-brief="${k.id}">Brief</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">Import a Semrush, Ahrefs or Search Console CSV.</td></tr>'}</tbody></table>
+    ${can("marketer") ? `<form id="kw" class="row" style="margin-top:8px"><input type="file" name="file" accept=".csv" required aria-label="Keyword CSV"><button>Import keywords</button></form>` : ""}</div>
+  </div></div>`;
+  document.querySelectorAll("[data-c]").forEach(a => a.onclick = e => { e.preventDefault(); CAMP = a.dataset.c; view(); });
+  for (const img of document.querySelectorAll("[data-asset]")) api(T(`/assets/${img.dataset.asset}/file`)).then(r => r.blob()).then(b => img.src = URL.createObjectURL(b)).catch(() => {});
+  $("#newc") && ($("#newc").onsubmit = e => { e.preventDefault(); run(async () => { const f = new FormData(e.target);
+    const c = await api(T("/campaigns"), {method: "POST", json: {name: f.get("name"), kind: f.get("kind"), channels: f.getAll("channels"), offer: f.get("offer") || null,
+      objective: f.get("objective") || null, hypothesis: f.get("hypothesis") || null, budget_cap: f.get("budget_cap") || "0", audience: {bands: f.getAll("bands")}}});
+    CAMP = c.id; view(); }); });
+  $("#render") && ($("#render").onsubmit = e => { e.preventDefault(); run(async () => { const f = Object.fromEntries(new FormData(e.target)); for (const k in f) if (!f[k]) delete f[k];
+    await api(T("/assets/render"), {method: "POST", json: f}); toast("Rendering (headlines are checked against approved claims)"); await wait(2000); view(); }); });
+  $("#upload") && ($("#upload").onsubmit = e => { e.preventDefault(); run(async () => { const fd = new FormData(e.target); for (const [k, v] of [...fd]) if (v === "") fd.delete(k);
+    await api(T("/assets"), {method: "POST", body: fd}); view(); }); });
+  $("#kw") && ($("#kw").onsubmit = e => { e.preventDefault(); run(async () => { await api(T("/keywords/import"), {method: "POST", body: new FormData(e.target)}); toast("Importing"); await wait(1500); view(); }); });
+  document.querySelectorAll("[data-brief]").forEach(b => b.onclick = () => run(async () => { await api(T(`/keywords/${b.dataset.brief}/brief`), {method: "POST"}); toast("Drafting a brief in Content"); }));
+}
+async function campaign(id) {
+  const c = await api(T(`/campaigns/${id}`));
+  const emails = c.content.filter(x => x.kind === "email" && x.status === "approved");
+  $("#view").innerHTML = `<p><a href="#" id="back">← Campaigns</a></p>
+  <div class="card"><h2>${esc(c.name)} <span class="tag">${esc(c.status)}</span></h2><div class="note">${esc(c.code)} · ${esc(c.kind)} · ${esc((c.channels || []).join(", "))} · cap ${money(c.budget_cap)} · spent ${money(c.spent)}</div>
+   ${c.paused_reason ? `<p><span class="tag bad">paused</span> ${esc(c.paused_reason)}</p>` : ""}<p>${esc(c.objective || "")}</p>${c.hypothesis ? `<p class="note">Hypothesis: ${esc(c.hypothesis)}</p>` : ""}
+   <div class="row">${can("marketer") ? `<button class="secondary" id="plan">Draft strategy</button>
+    ${["draft", "paused"].includes(c.status) ? `<button id="launch">${can("manager") ? "Approve &amp; launch" : "Request launch"}</button>` : ""}
+    ${["active", "approved", "pending_approval"].includes(c.status) ? `<button class="danger" id="pausec">Pause</button>` : ""}` : ""}</div>
+   ${c.plan?.icp_summary !== undefined ? `<details><summary>Strategy</summary><pre>${esc(JSON.stringify(c.plan, null, 1))}</pre></details>` : ""}</div>
+  <div class="two"><div class="card"><h2>Content</h2>${c.content.map(x => `<div class="card"><b>${esc(x.title)}</b> <span class="tag">${esc(x.kind)}</span> <span class="tag ${x.status === "approved" || x.status === "published" ? "ok" : ""}">${esc(x.status)}</span> v${x.version}
+    ${x.data?.subject ? `<div class="note">Subject: ${esc(x.data.subject)}</div>` : ""}<pre>${esc(x.body)}</pre>${claimFindings(x.claims_check)}
+    ${x.compliance_review ? `<div class="note">Compliance: ${esc(x.compliance_review.by)}</div>` : ""}
+    <div class="row">${can("marketer") && ["draft", "rejected"].includes(x.status) ? `<button class="secondary" data-edit="${x.id}">Edit</button><button data-submit="${x.id}">Submit for review</button>` : ""}
+    ${can("manager") && ["draft", "in_review"].includes(x.status) ? `<button data-approve="${x.id}">Approve</button><button class="secondary" data-reject="${x.id}">Reject</button>` : ""}
+    ${ME.businesses.find(b => b.tenant_id === BIZ)?.compliance_reviewer && !x.compliance_review ? `<button class="secondary" data-comp="${x.id}">Compliance sign-off</button>` : ""}
+    ${x.status === "approved" && ["landing_page", "article"].includes(x.kind) && can("marketer") ? `<button data-pub="${x.id}">Publish</button>` : ""}
+    ${x.status === "approved" && x.kind === "social_post" && can("marketer") ? `<input type="datetime-local" id="at-${x.id}" aria-label="Post time"><button data-sched="${x.id}">Schedule</button>` : ""}</div></div>`).join("") || '<p class="muted">No content yet.</p>'}
+   ${can("marketer") ? `<form id="draft" class="row"><select name="kind">${KINDS.map(k => `<option>${k}</option>`).join("")}</select><input name="topic" placeholder="Topic" size="28"><input name="slug" placeholder="slug (landing page)" size="14"><button>Draft with AI</button></form>` : ""}</div>
+  <div><div class="card"><h2>Outreach sequences</h2>${c.sequences.map(s => `<div><b>${esc(s.name)}</b> <span class="tag">${esc(s.status)}</span> · ${s.steps.length} steps · ${s.daily_limit}/day
+    ${s.status === "draft" && can("marketer") ? `<button class="secondary" data-seq="${s.id}">Submit for approval</button>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}
+   ${can("marketer") && emails.length ? `<form id="seq"><label>Name<input name="name" required></label>${emails.map((e, i) => `<label class="row" style="margin:0"><input type="checkbox" name="step" value="${e.id}" checked> ${esc(e.data?.subject || e.title)}</label>`).join("")}
+    <label>Days between steps<input name="delay" type="number" min="1" max="30" value="3"></label><label>Daily limit<input name="daily" type="number" min="1" max="500" value="50"></label><p><button>Create sequence</button></p></form>` : '<p class="note">Approve email content to build a sequence.</p>'}</div>
+   <div class="card"><h2>Launch checklist</h2><p class="note">Launch checks: content approved and claims clean, sender and postal address set, an approved sequence for email, a cap for paid channels, licences valid. The approver sees audience, contact rules and spend.</p></div></div></div>`;
+  $("#back").onclick = e => { e.preventDefault(); CAMP = null; view(); };
+  const act = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => run(async () => { await fn(b); campaign(id); }));
+  act("[data-submit]", b => api(T(`/content/${b.dataset.submit}/submit`), {method: "POST"}));
+  act("[data-approve]", b => api(T(`/content/${b.dataset.approve}/approve`), {method: "POST", json: {}}));
+  act("[data-reject]", b => api(T(`/content/${b.dataset.reject}/reject`), {method: "POST", json: {note: prompt("Reason") || ""}}));
+  act("[data-comp]", b => api(T(`/content/${b.dataset.comp}/compliance`), {method: "POST", json: {note: prompt("Note") || ""}}));
+  act("[data-pub]", async b => toast((await api(T(`/content/${b.dataset.pub}/publish`), {method: "POST"})).status));
+  act("[data-sched]", b => api(T(`/content/${b.dataset.sched}/schedule`), {method: "POST", json: {at: new Date($(`#at-${b.dataset.sched}`).value).toISOString()}}));
+  act("[data-seq]", async b => toast((await api(T(`/sequences/${b.dataset.seq}/submit`), {method: "POST"})).status));
+  act("[data-edit]", async b => { const x = c.content.find(y => y.id === b.dataset.edit); const body = prompt("Edit the text", x.body); if (body === null) return;
+    await api(T(`/content/${x.id}`), {method: "PUT", json: {title: x.title, body, data: x.data}}); });
+  $("#plan") && ($("#plan").onclick = () => run(async () => { await api(T(`/campaigns/${id}/plan`), {method: "POST"}); toast("Planning"); await wait(2000); campaign(id); }));
+  $("#launch") && ($("#launch").onclick = () => run(async () => { const r = await api(T(`/campaigns/${id}/launch`), {method: "POST"}); toast(r.status === "approved" ? "Launching" : "Sent to a manager for approval"); await wait(1500); campaign(id); }));
+  $("#pausec") && ($("#pausec").onclick = () => run(async () => { const reason = prompt("Reason"); if (!reason) return; await api(T(`/campaigns/${id}/pause`), {method: "POST", json: {reason}}); campaign(id); }));
+  $("#draft") && ($("#draft").onsubmit = e => { e.preventDefault(); run(async () => { const f = Object.fromEntries(new FormData(e.target)); for (const k in f) if (!f[k]) delete f[k];
+    await api(T("/content/draft"), {method: "POST", json: {...f, campaign_id: id}}); toast("Drafting"); await wait(2000); campaign(id); }); });
+  $("#seq") && ($("#seq").onsubmit = e => { e.preventDefault(); run(async () => { const f = new FormData(e.target);
+    await api(T(`/campaigns/${id}/sequences`), {method: "POST", json: {name: f.get("name"), daily_limit: Number(f.get("daily")),
+      steps: f.getAll("step").map((cid, i) => ({content_id: cid, delay_days: i ? Number(f.get("delay")) : 0}))}}); campaign(id); }); });
+}
+shell("/studio", view);
+</script>
+</body>
+</html>
