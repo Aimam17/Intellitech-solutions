@@ -1326,6 +1326,10 @@ app.include_router(intake.staff)
 from recruitops import career  # noqa: E402
 
 app.include_router(career.router)
+from recruitops import contracts  # noqa: E402
+
+app.include_router(contracts.staff)
+app.include_router(contracts.portal)
 app.include_router(api_ext.router, dependencies=[Depends(current_principal)])
 app.include_router(api_ext.platform)
 app.include_router(api_ext.ops)

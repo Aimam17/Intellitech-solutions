@@ -154,6 +154,13 @@
         "422"
       ]
     },
+    "GET /portal/api/employer/timesheets": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
     "GET /public/{slug}/jobs": {
       "body": [],
       "parameters": [
@@ -272,6 +279,16 @@
         "422"
       ]
     },
+    "GET /tenants/{tenant_id}/client-invoices": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "GET /tenants/{tenant_id}/command-center": {
       "body": [],
       "parameters": [
@@ -335,6 +352,27 @@
         "422"
       ]
     },
+    "GET /tenants/{tenant_id}/contracts/margin": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:month"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/contracts/reserve": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "GET /tenants/{tenant_id}/discovery/signals": {
       "body": [],
       "parameters": [
@@ -359,6 +397,16 @@
       "body": [],
       "parameters": [
         "path:employer_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/engagements": {
+      "body": [],
+      "parameters": [
         "path:tenant_id*"
       ],
       "responses": [
@@ -531,6 +579,26 @@
       "parameters": [
         "path:tenant_id*",
         "query:bid*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/supplier-bills": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/suppliers": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
       ],
       "responses": [
         "200",
@@ -889,6 +957,18 @@
         "422"
       ]
     },
+    "POST /portal/api/employer/timesheets/{timesheet_id}/decision": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:timesheet_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "POST /public/{slug}/jobs/{req_id}/apply": {
       "body": [
         "multipart/form-data"
@@ -1173,6 +1253,31 @@
         "422"
       ]
     },
+    "POST /tenants/{tenant_id}/cash-balances": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/client-invoices/{invoice_id}/paid": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:invoice_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "POST /tenants/{tenant_id}/compliance/access-reviews": {
       "body": [],
       "parameters": [
@@ -1202,6 +1307,18 @@
       ],
       "parameters": [
         "path:rid*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/contracts/distribution-check": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
         "path:tenant_id*"
       ],
       "responses": [
@@ -1250,6 +1367,55 @@
       ],
       "parameters": [
         "path:employer_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/engagements": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/engagements/{engagement_id}/end": {
+      "body": [],
+      "parameters": [
+        "path:engagement_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/engagements/{engagement_id}/start": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:engagement_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/engagements/{engagement_id}/timesheets": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:engagement_id*",
         "path:tenant_id*"
       ],
       "responses": [
@@ -1471,6 +1637,31 @@
       ],
       "responses": [
         "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/supplier-bills/{bill_id}/paid": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:bill_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/suppliers": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
         "422"
       ]
     },
@@ -1776,6 +1967,22 @@
         "full_name"
       ]
     },
+    "Body_create_supplier_tenants__tenant_id__suppliers_post": {
+      "fields": {
+        "company": "string",
+        "contact_email": "string",
+        "contact_name": "string",
+        "insurance": "any",
+        "insurance_expires_on": "any",
+        "payment_terms_days": "integer",
+        "w9": "any"
+      },
+      "required": [
+        "company",
+        "contact_email",
+        "contact_name"
+      ]
+    },
     "Body_fcra_adverse_action_tenants__tenant_id__verifications__vid__adverse_action_post": {
       "fields": {
         "report": "any",
@@ -1867,6 +2074,17 @@
         "first_name",
         "last_name",
         "source"
+      ]
+    },
+    "CashIn": {
+      "fields": {
+        "as_of": "string",
+        "operating": "any",
+        "reserve": "any"
+      },
+      "required": [
+        "as_of",
+        "operating"
       ]
     },
     "ChangeIn": {
@@ -1964,13 +2182,13 @@
         "kind"
       ]
     },
-    "DecisionIn": {
+    "DistributionIn": {
       "fields": {
-        "approve": "boolean",
-        "note": "any"
+        "amount": "any",
+        "shortfall_decision": "any"
       },
       "required": [
-        "approve"
+        "amount"
       ]
     },
     "EducationEntry": {
@@ -2025,6 +2243,30 @@
       "required": [
         "description",
         "title"
+      ]
+    },
+    "EngagementIn": {
+      "fields": {
+        "approver_contact_id": "string",
+        "bill_rate": "any",
+        "candidate_id": "string",
+        "client_pays_wages": "boolean",
+        "client_terms_days": "integer",
+        "employer_id": "string",
+        "end_date": "any",
+        "expected_hours_month": "integer",
+        "pay_rate": "any",
+        "requisition_id": "any",
+        "start_date": "string",
+        "supplier_id": "any"
+      },
+      "required": [
+        "approver_contact_id",
+        "bill_rate",
+        "candidate_id",
+        "employer_id",
+        "pay_rate",
+        "start_date"
       ]
     },
     "ExpenseIn": {
@@ -2205,6 +2447,14 @@
         "assessment_ids": "array"
       },
       "required": []
+    },
+    "PaidIn": {
+      "fields": {
+        "paid_on": "string"
+      },
+      "required": [
+        "paid_on"
+      ]
     },
     "PlacementIn": {
       "fields": {
@@ -2441,6 +2691,12 @@
         "lcat_id"
       ]
     },
+    "StartIn": {
+      "fields": {
+        "shortfall_decision": "any"
+      },
+      "required": []
+    },
     "SubmissionDecisionIn": {
       "fields": {
         "approve": "boolean"
@@ -2493,6 +2749,16 @@
         "payment_terms_days"
       ]
     },
+    "TimesheetIn": {
+      "fields": {
+        "hours": "any",
+        "week_start": "string"
+      },
+      "required": [
+        "hours",
+        "week_start"
+      ]
+    },
     "TopupIn": {
       "fields": {
         "note": "any",
@@ -2541,6 +2807,24 @@
       "required": [
         "email",
         "name"
+      ]
+    },
+    "recruitops__api__DecisionIn": {
+      "fields": {
+        "approve": "boolean",
+        "note": "any"
+      },
+      "required": [
+        "approve"
+      ]
+    },
+    "recruitops__contracts__DecisionIn": {
+      "fields": {
+        "approve": "boolean",
+        "note": "any"
+      },
+      "required": [
+        "approve"
       ]
     },
     "recruitops__intake__ContactIn": {

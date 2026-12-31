@@ -140,6 +140,112 @@ class Inquiry(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class Supplier(Base):
+    """A contractor's own company (or the contractor as a sole trader): who the agency pays for approved hours."""
+
+    __tablename__ = "suppliers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    company: Mapped[str] = mapped_column(String(200))
+    contact_name: Mapped[str] = mapped_column(String(120))
+    contact_email: Mapped[str] = mapped_column(String(254))
+    # {"w9": {...}, "insurance": {...}}: filename, storage key, sha256, scan status, uploaded_at
+    documents: Mapped[dict] = mapped_column(JSON, default=dict)
+    insurance_expires_on: Mapped[date | None] = mapped_column(Date)
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=15)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Engagement(Base):
+    """A contract placement. Amounts are whole cents in ``currency``; hours are hundredths of an hour."""
+
+    __tablename__ = "engagements"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    employer_id: Mapped[str] = mapped_column(ForeignKey("employers.id"))
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"))
+    supplier_id: Mapped[str | None] = mapped_column(ForeignKey("suppliers.id"))
+    requisition_id: Mapped[str | None] = mapped_column(ForeignKey("requisitions.id"))
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    bill_rate_cents: Mapped[int] = mapped_column(Integer)
+    pay_rate_cents: Mapped[int] = mapped_column(Integer)
+    expected_hours_month: Mapped[int] = mapped_column(Integer, default=160)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    client_terms_days: Mapped[int] = mapped_column(Integer, default=30)
+    # The client pays the contractor's wages directly (left out of the reserve rule).
+    client_pays_wages: Mapped[bool] = mapped_column(Boolean, default=False)
+    approver_contact_id: Mapped[str | None] = mapped_column(ForeignKey("employer_contacts.id"))
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, active, ended
+    started_by: Mapped[str | None] = mapped_column(String(254))
+    reserve_decision: Mapped[dict] = mapped_column(JSON, default=dict)  # owner's recorded decision on a shortfall
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Timesheet(Base):
+    __tablename__ = "timesheets"
+    __table_args__ = (UniqueConstraint("engagement_id", "week_start", name="uq_timesheet_week"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), index=True)
+    week_start: Mapped[date] = mapped_column(Date)
+    hours_x100: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="submitted")  # submitted, approved, rejected
+    submitted_by: Mapped[str] = mapped_column(String(254))
+    decided_by: Mapped[str | None] = mapped_column(String(254))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str | None] = mapped_column(String(500))
+    client_invoice_id: Mapped[str | None] = mapped_column(String(32))
+    supplier_bill_id: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ClientInvoice(Base):
+    __tablename__ = "client_invoices"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), index=True)
+    hours_x100: Mapped[int] = mapped_column(Integer)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    issued_on: Mapped[date] = mapped_column(Date)
+    due_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open, paid, void
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    recorded_by: Mapped[str | None] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SupplierBill(Base):
+    __tablename__ = "supplier_bills"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), index=True)
+    supplier_id: Mapped[str | None] = mapped_column(ForeignKey("suppliers.id"))
+    hours_x100: Mapped[int] = mapped_column(Integer)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    due_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open, paid
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    recorded_by: Mapped[str | None] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CashBalance(Base):
+    """Cleared funds on a date, entered by the owner (or imported). Unpaid invoices are never cash."""
+
+    __tablename__ = "cash_balances"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    as_of: Mapped[date] = mapped_column(Date)
+    operating_cents: Mapped[int] = mapped_column(Integer)
+    reserve_cents: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    entered_by: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class ApiIdempotency(Base):
     """One stored response per (scope, route, Idempotency-Key): a retried create returns the same receipt, and the
     same key with a different body is refused (409)."""

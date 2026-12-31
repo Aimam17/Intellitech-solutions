@@ -373,6 +373,43 @@ def _walk(w: World) -> None:
         f["leads"] = api("GET", f"/tenants/{A}/leads", RECRUITER)
     w.step("discovery", discovery)
 
+    def contracts():
+        from datetime import date, timedelta
+
+        from recruitops.resumes import text_pdf
+
+        pdf = text_pdf("Form W-9 (synthetic test document)")
+        ins = text_pdf("Certificate of insurance (synthetic test document)")
+        sup = api("POST", f"/tenants/{A}/suppliers", LEAD,
+                  data={"company": "Rivera Cloud LLC", "contact_name": "Jordan Rivera", "contact_email": "billing@rivera.test",
+                        "insurance_expires_on": (date.today() + timedelta(days=365)).isoformat()},
+                  files={"w9": ("w9.pdf", io.BytesIO(pdf), "application/pdf"),
+                         "insurance": ("coi.pdf", io.BytesIO(ins), "application/pdf")})
+        monday = date.today() - timedelta(days=date.today().weekday())
+        eng = api("POST", f"/tenants/{A}/engagements", LEAD,
+                  json={"employer_id": f["employer"], "candidate_id": f["cand_strong"], "supplier_id": sup["id"],
+                        "bill_rate": "120", "pay_rate": "90", "start_date": monday.isoformat(),
+                        "approver_contact_id": f["contact"]})
+        api("POST", f"/tenants/{A}/cash-balances", OWNER, json={"as_of": date.today().isoformat(), "operating": "10000"})
+        blocked = api.c.post(f"/tenants/{A}/engagements/{eng['id']}/start", json={}, headers={"X-User-Email": OWNER})
+        f["start_blocked"] = blocked.status_code
+        api("POST", f"/tenants/{A}/cash-balances", OWNER, json={"as_of": date.today().isoformat(), "operating": "20000"})
+        api("POST", f"/tenants/{A}/engagements/{eng['id']}/start", OWNER, json={})
+        ts = api("POST", f"/tenants/{A}/engagements/{eng['id']}/timesheets", RECRUITER,
+                 json={"week_start": monday.isoformat(), "hours": "40"})
+        f["staff_cannot_approve"] = api.c.post(f"/portal/api/employer/timesheets/{ts['id']}/decision",
+                                               json={"approve": True}).status_code
+        with session_scope() as s:
+            ctc = s.get(EmployerContact, f["contact"]).id
+        emp = _portal_token(A, "employer_contact", ctc)
+        api("POST", f"/portal/api/employer/timesheets/{ts['id']}/decision", token=emp, json={"approve": True})
+        _drain()
+        f["invoices"] = api("GET", f"/tenants/{A}/client-invoices", OWNER)
+        f["bills"] = api("GET", f"/tenants/{A}/supplier-bills", OWNER)
+        f["margin"] = api("GET", f"/tenants/{A}/contracts/margin", OWNER, params={"month": monday.strftime("%Y-%m")})
+        f["reserve"] = api("GET", f"/tenants/{A}/contracts/reserve", OWNER)
+    w.step("contracts", contracts)
+
     def monitoring():
         from recruitops import queue as q
 
@@ -613,6 +650,19 @@ def _scenario(w: World, res: AgentResult) -> str | None:
         if leads:
             res.outputs["top lead signals"] = leads[0]["signals"]
         return "discovery.scan"
+    if a == "contracts":
+        inv, bills = f.get("invoices") or [], f.get("bills") or []
+        res.add("a start that would leave a reserve shortfall is blocked", f.get("start_blocked") == 409, str(f.get("start_blocked")))
+        res.add("hours need the client's approver, not agency staff", f.get("staff_cannot_approve") in (401, 403, 404),
+                str(f.get("staff_cannot_approve")))
+        res.add("invoice and supplier bill match the cent (40 h x $120 and x $90)",
+                [i["amount"] for i in inv] == ["4800.00"] and [b["amount"] for b in bills] == ["3600.00"],
+                f"{[i['amount'] for i in inv]} / {[b['amount'] for b in bills]}")
+        res.add("margin report shows the $1,200 spread", (f.get("margin") or {}).get("spread") == "1200.00")
+        res.add("reserve counts next month's $14,400 supplier pay", (f.get("reserve") or {}).get("next_month_obligations") == "14400.00",
+                json.dumps(f.get("reserve")))
+        res.outputs["reserve"] = f.get("reserve")
+        return "contracts.reserve_check"
     if a == "monitoring":
         an = f.get("analytics") or {}
         res.add("analytics answer", bool(an))
