@@ -52,7 +52,8 @@ testpaths = ["tests"]
 files = ["recruitops/plans.py", "recruitops/saas.py", "recruitops/agentcheck.py", "recruitops/workforce.py",
          "recruitops/agents/intake.py", "recruitops/agents/packages.py", "recruitops/intake.py",
          "recruitops/resumes.py", "recruitops/career.py", "recruitops/agents/career.py",
-         "recruitops/contracts.py", "recruitops/agents/contracts.py"]
+         "recruitops/contracts.py", "recruitops/agents/contracts.py", "recruitops/briefs.py",
+         "recruitops/agents/briefs.py", "recruitops/agents/ats.py", "recruitops/agents/govtalent.py"]
 ignore_missing_imports = true
 follow_imports = "silent"
 

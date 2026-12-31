@@ -1241,6 +1241,17 @@ class LcatIn(BaseModel):
     description: str = ""
 
 
+@router.post("/lcats/{lcat_id}/screen", status_code=202)
+def screen_lcat(tenant_id: str, lcat_id: str, p: Principal = Depends(RECRUITER), s: Session = Depends(get_session)) -> dict:
+    """The GovTalent agent checks the talent pool against this labour category (neutral order, for review)."""
+    plans.require_feature(tenant(s, tenant_id), "govcon")
+    owned(s.get(Lcat, lcat_id), tenant_id, "labour category")
+    n = s.scalar(select(func.count(Job.id)).where(Job.tenant_id == tenant_id, Job.type == "govcon.screen_pool")) or 0
+    job = q.enqueue(s, tenant_id=tenant_id, type="govcon.screen_pool", bot="govtalent",
+                    idempotency_key=f"lcat-screen:{lcat_id}:{n + 1}", payload={"lcat_id": lcat_id})
+    return {"job_id": job.id}
+
+
 @router.post("/lcats", status_code=201)
 def create_lcat(tenant_id: str, body: LcatIn, p: Principal = Depends(LEAD), s: Session = Depends(get_session)) -> dict:
     plans.require_feature(tenant(s, tenant_id), "govcon")
@@ -1330,6 +1341,11 @@ from recruitops import contracts  # noqa: E402
 
 app.include_router(contracts.staff)
 app.include_router(contracts.portal)
+from recruitops import briefs  # noqa: E402
+
+app.include_router(briefs.staff)
+app.include_router(briefs.candidate)
+app.include_router(briefs.client)
 app.include_router(api_ext.router, dependencies=[Depends(current_principal)])
 app.include_router(api_ext.platform)
 app.include_router(api_ext.ops)

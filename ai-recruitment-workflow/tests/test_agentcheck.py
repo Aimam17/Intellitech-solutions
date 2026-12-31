@@ -24,8 +24,8 @@ def test_every_built_agent_passes(tmp_path, isolated_env):
     statuses = {a["agent"]: a["status"] for a in report["agents"]}
     assert report["walk_errors"] == [] and report["log_lines_checked"] > 0
     assert {a for a, s in statuses.items() if s == "failed"} == set()
-    assert {a for a, s in statuses.items() if s == "not built yet"} == {"brief", "ats", "client_assistant",
-                                                                         "govtalent"}
+    assert {a for a, s in statuses.items() if s == "not built yet"} == set()  # all 15 agents built
+    assert len(statuses) == 15 and set(statuses.values()) == {"passed"}
     discovery = next(a for a in report["agents"] if a["agent"] == "discovery")
     assert any(c["name"].startswith("refused for a Starter agency") and c["ok"] for c in discovery["checks"])
     assert (tmp_path / "agent-check.md").read_text().startswith("# Agent check (fake model)")

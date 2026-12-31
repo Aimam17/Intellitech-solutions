@@ -39,6 +39,11 @@ class ATS(ABC):
     def submit(self, pkg: SubmissionPackage, idempotency_key: str) -> dict:
         """Deliver the candidate; return external ids."""
 
+    def status(self, external_ids: dict) -> dict | None:
+        """Where the employer's system has the candidate now: {"state": active|rejected|hired|withdrawn, "stage"}.
+        None when the channel has nothing to read (the agency's own portal)."""
+        return None
+
 
 class PortalATS(ATS):
     """The employer reviews the candidate in the agency's employer portal (no external call)."""
@@ -52,6 +57,13 @@ class PortalATS(ATS):
 class FakeGreenhouse(ATS):
     channel = "greenhouse"
     submitted: list[dict] = []
+    states: dict[str, dict] = {}  # application_id -> {"state", "stage"}; tests set these
+    down = False  # tests: simulate an outage
+
+    def status(self, external_ids):
+        if FakeGreenhouse.down:
+            raise ATSError("Greenhouse is unavailable")
+        return FakeGreenhouse.states.get(str(external_ids.get("application_id")), {"state": "active", "stage": "Application Review"})
 
     def submit(self, pkg, idempotency_key):
         for s in self.submitted:
@@ -93,6 +105,17 @@ class GreenhouseHarvestV3(ATS):
             raise ATSError(f"Greenhouse {path} failed ({r.status_code}): {r.text[:300]}")
         return r.json()
 
+    def status(self, external_ids):
+        app_id = external_ids.get("application_id")
+        if not app_id:
+            return None
+        r = self.http.get(f"{self.api_base}/applications/{app_id}", headers=self._auth())
+        if r.status_code >= 300:
+            raise ATSError(f"Greenhouse applications/{app_id} failed ({r.status_code})")
+        body = r.json()
+        stage = (body.get("current_stage") or {}).get("name")
+        return {"state": body.get("status", "active"), "stage": stage}
+
     def submit(self, pkg, idempotency_key):
         if not pkg.job_ref or not str(pkg.job_ref).isdigit():
             raise ATSError("the requisition has no Greenhouse job id (Employer ats_config / requisition job_ref)")
@@ -118,8 +141,13 @@ class FakeATS(ATS):
 
     submitted: list[dict] = []
 
+    states: dict[str, dict] = {}
+
     def __init__(self, channel: str):
         self.channel = channel
+
+    def status(self, external_ids):
+        return FakeATS.states.get(str(external_ids.get("candidate_id")), {"state": "active", "stage": "Submitted"})
 
     def submit(self, pkg, idempotency_key):
         for s in FakeATS.submitted:
@@ -145,6 +173,17 @@ class LeverATS(ATS):
         auth = (api_key, "") if api_key else None
         headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
         self.http = client or httpx.Client(timeout=30, auth=auth, headers=headers)
+
+    def status(self, external_ids):
+        opp = external_ids.get("opportunity_id") or external_ids.get("candidate_id")
+        if not opp:
+            return None
+        r = self.http.get(f"{self.api_base}/opportunities/{opp}")
+        if r.status_code >= 300:
+            raise ATSError(f"Lever opportunities/{opp} failed ({r.status_code})")
+        data = r.json().get("data") or {}
+        archived = data.get("archived")  # Lever archives both hires and rejections; a person reads the reason
+        return {"state": "closed" if archived else "active", "stage": data.get("stage")}
 
     def submit(self, pkg, idempotency_key):
         if not pkg.job_ref:
@@ -175,6 +214,19 @@ class BullhornATS(ATS):
         self.client_id, self.client_secret, self.refresh_token = client_id, client_secret, refresh_token
         self.token_url, self.login_url = token_url, login_url
         self.http = client or httpx.Client(timeout=30)
+
+    CLOSED = {"Placed": "hired", "Client Rejected": "rejected", "Candidate Not Interested": "withdrawn"}
+
+    def status(self, external_ids):
+        sub_id = external_ids.get("submission_id")
+        if not sub_id:
+            return None
+        token, base = self._session()
+        r = self.http.get(f"{base}entity/JobSubmission/{sub_id}", params={"fields": "status"}, headers={"BhRestToken": token})
+        if r.status_code >= 300:
+            raise ATSError(f"Bullhorn JobSubmission/{sub_id} failed ({r.status_code})")
+        raw = (r.json().get("data") or {}).get("status", "")
+        return {"state": self.CLOSED.get(raw, "active"), "stage": raw}
 
     def _session(self) -> tuple[str, str]:
         r = self.http.post(self.token_url, params={"grant_type": "refresh_token", "refresh_token": self.refresh_token,

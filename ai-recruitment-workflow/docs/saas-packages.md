@@ -81,8 +81,8 @@ Every built agent must pass:
 8. the Starter agency's data is untouched;
 9. an agent outside Starter is refused for the Starter agency.
 
-Agents without code yet are reported as "not built yet" (brief, contracts, ATS sync, client assistant, GovTalent);
-later phases add them. CI runs the fake-model check on every change and keeps the report for 30 days.
+All 15 agents now have their own scenario and pass with the fake model; an agent without code would be reported as
+"not built yet". CI runs the fake-model check on every change and keeps the report for 30 days.
 
 `--live` uses the configured model (`RECRUITOPS_LLM_PROVIDER=claude` and its key) under `--max-usd` (default $5).
 An agent is **verified** when it passes with the fake model and with the real model and a founder has read the

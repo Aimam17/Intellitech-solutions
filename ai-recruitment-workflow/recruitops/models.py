@@ -246,6 +246,45 @@ class CashBalance(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class CandidateBrief(Base):
+    """A versioned one-page brief: what the candidate says they did, what a person observed, what is still open.
+    A published version never changes; an edit makes a new version. The candidate can correct a version before it
+    is approved, and clients see only the latest approved version, through a grant for that search."""
+
+    __tablename__ = "candidate_briefs"
+    __table_args__ = (UniqueConstraint("application_id", "version", name="uq_brief_version"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    # draft, with_candidate, corrected, confirmed, approved, superseded
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    headline: Mapped[str] = mapped_column(String(300), default="")
+    account: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "source"}]: the candidate's own account
+    observed: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "source", "by"}]: what a person observed
+    open_questions: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "criterion_id"}]
+    corrections: Mapped[list] = mapped_column(JSON, default=list)  # [{"at", "section", "text"}] from the candidate
+    candidate_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_by: Mapped[str] = mapped_column(String(254))
+    approved_by: Mapped[str | None] = mapped_column(String(254))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ClientGrant(Base):
+    """A client contact may read approved briefs for one search until the grant expires or is revoked."""
+
+    __tablename__ = "client_grants"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    requisition_id: Mapped[str] = mapped_column(ForeignKey("requisitions.id"), index=True)
+    contact_id: Mapped[str] = mapped_column(ForeignKey("employer_contacts.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_by: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class ApiIdempotency(Base):
     """One stored response per (scope, route, Idempotency-Key): a retried create returns the same receipt, and the
     same key with a different body is refused (409)."""
