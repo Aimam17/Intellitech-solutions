@@ -200,7 +200,7 @@ jobs:
           assert code == 201, c
           def upload(name, data):
               b = uuid.uuid4().hex
-              parts = (f"--{b}\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\nresume\r\n"
+              parts = (f"--{b}\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\nwork_sample\r\n"
                        f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n").encode()
               return call(f"/tenants/{T}/candidates/{c['id']}/documents", "POST", parts + data + f"\r\n--{b}--\r\n".encode(),
                           f"multipart/form-data; boundary={b}")
