@@ -64,6 +64,18 @@ class NotAuthorized(q.PermanentError):
         self.reason = reason
 
 
+class PackageBlocked(q.PermanentError):
+    """The agency's package does not include the agent that owns this job. Nothing runs; the job is closed."""
+
+    def __init__(self, agent: str, plan: str):
+        from recruitops import plans
+
+        need = plans.cheapest_with(agent)
+        super().__init__(f"package: the {agent} agent is not in the {plans.package(plan)['title']} package"
+                         + (f" (included from {plans.PACKAGES[need]['title']})" if need else ""))
+        self.agent = agent
+
+
 class BudgetExceeded(q.Reschedule):
     """The agency's monthly AI budget is used up: model work waits (preparation only, nothing breaks)."""
 
@@ -110,6 +122,11 @@ class AgentContext:
     def tenant(self) -> Tenant:
         return self.session.get(Tenant, self.tenant_id)
 
+    def ai_budget(self) -> Decimal:
+        from recruitops import plans
+
+        return plans.ai_budget(self.tenant, self.settings.llm_monthly_budget_usd)
+
     def month_spend(self) -> Decimal:
         start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         total = self.session.scalar(select(func.coalesce(func.sum(LlmUsage.cost_usd), 0))
@@ -124,7 +141,7 @@ class AgentContext:
         return Decimal(str(total or 0))
 
     def _check_budget(self) -> None:
-        if self.month_spend() >= Decimal(str(self.settings.llm_monthly_budget_usd)):
+        if self.month_spend() >= self.ai_budget():
             # Logged, not audited: the job's writes roll back when it is rescheduled.
             log.warning("tenant %s reached its monthly AI budget (%s USD); model work paused", self.tenant_id,
                         self.month_spend())
@@ -143,6 +160,20 @@ class AgentContext:
                                   input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
                                   cost_usd=cost.quantize(Decimal("0.00001"))))
         telemetry.llm_used(self.agent, purpose, usage.model, usage.input_tokens, usage.output_tokens, float(cost))
+        self._warn_at_80_percent()
+
+    def _warn_at_80_percent(self) -> None:
+        """Tell the owner once a month when 80% of the AI budget is used; at 100% model work waits."""
+        self.session.flush()
+        budget = self.ai_budget()
+        if budget <= 0 or self.month_spend() < budget * Decimal("0.8"):
+            return
+        title = f"AI budget 80% used ({date.today():%Y-%m})"
+        exists = self.session.scalar(select(Task.id).where(Task.tenant_id == self.tenant_id, Task.kind == "ai_budget",
+                                                           Task.title == title))
+        if exists is None:
+            self.session.add(Task(tenant_id=self.tenant_id, kind="ai_budget", title=title,
+                                  detail={"budget_usd": str(budget), "spent_usd": str(self.month_spend())}))
 
     # ---- tenant-safe lookups ---------------------------------------------------------------------
     def owned(self, model, id_: str | None):

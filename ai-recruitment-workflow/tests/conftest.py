@@ -89,7 +89,7 @@ def api():
 @pytest.fixture
 def agency(api):
     """An agency with members, an employer + contact and an open requisition (approved criteria)."""
-    T = api("POST", "/tenants", ADMIN, json={"name": "Summit Talent", "slug": "summit", "plan": "professional",
+    T = api("POST", "/tenants", ADMIN, json={"name": "Summit Talent", "slug": "summit", "plan": "scale",
                                              "owner_email": OWNER})["id"]
     api("PUT", f"/tenants/{T}/members", OWNER, json={"email": RECRUITER, "role": "recruiter"})
     api("PUT", f"/tenants/{T}/members", OWNER, json={"email": LEAD, "role": "lead", "compliance_officer": True})

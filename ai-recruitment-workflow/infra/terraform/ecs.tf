@@ -267,6 +267,22 @@ resource "aws_lb_listener_rule" "public" {
   }
 }
 
+# The versioned public API: agency sign-up and its email verification, the package list, and (next phases) employer
+# and candidate intake forms. Creates need an Idempotency-Key; WAF rate-limits the path with /public/.
+resource "aws_lb_listener_rule" "public_api" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 11
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
+  condition {
+    path_pattern {
+      values = ["/api/v1/*"]
+    }
+  }
+}
+
 # Prometheus metrics are scraped inside the task (ADOT sidecar on localhost); never served publicly.
 resource "aws_lb_listener_rule" "metrics_closed" {
   listener_arn = aws_lb_listener.https.arn
@@ -394,7 +410,7 @@ resource "aws_wafv2_web_acl" "main" {
     }
   }
 
-  # Applications and portal links are the unauthenticated surface: limit them tightly per address.
+  # Applications, sign-ups and portal links are the unauthenticated surface: limit them tightly per address.
   rule {
     name     = "rate-public"
     priority = 40
@@ -406,15 +422,32 @@ resource "aws_wafv2_web_acl" "main" {
         limit              = var.waf_public_rate_limit
         aggregate_key_type = "IP"
         scope_down_statement {
-          byte_match_statement {
-            search_string         = "/public/"
-            positional_constraint = "STARTS_WITH"
-            field_to_match {
-              uri_path {}
+          or_statement {
+            statement {
+              byte_match_statement {
+                search_string         = "/public/"
+                positional_constraint = "STARTS_WITH"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "LOWERCASE"
+                }
+              }
             }
-            text_transformation {
-              priority = 0
-              type     = "LOWERCASE"
+            statement {
+              byte_match_statement {
+                search_string         = "/api/v1/"
+                positional_constraint = "STARTS_WITH"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "LOWERCASE"
+                }
+              }
             }
           }
         }

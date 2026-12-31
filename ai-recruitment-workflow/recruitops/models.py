@@ -90,7 +90,7 @@ class Tenant(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     name: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str] = mapped_column(String(80), unique=True)
-    plan: Mapped[str] = mapped_column(String(30), default="internal")  # internal, starter, professional, enterprise, managed
+    plan: Mapped[str] = mapped_column(String(30), default="internal")  # starter, growth, scale; internal, managed
     subscription_status: Mapped[str] = mapped_column(String(30), default="active")
     stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(80))
@@ -101,6 +101,33 @@ class Tenant(Base):
     # Set by the platform operator only (recruitops/plans.py): add-on products and per-use prices.
     addons: Mapped[list] = mapped_column(JSON, default=list)  # e.g. ["govtalent"]
     unit_prices: Mapped[dict] = mapped_column(JSON, default=dict)  # {"talentverify": "75", "talentassess": "99"}
+    # Self-serve sign-up (recruitops/saas.py): who asked, terms accepted, email verified, platform approval.
+    signup: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Onboarding form: legal name, address, billing and sender email, recruiting types, hiring states.
+    profile: Mapped[dict] = mapped_column(JSON, default=dict)
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # A trial agency works with test data only (candidate emails on example.com, example.org or .test).
+    sandbox: Mapped[bool] = mapped_column(Boolean, default=False)
+    # A downgrade waits for the end of the billing month.
+    pending_plan: Mapped[str | None] = mapped_column(String(30))
+    pending_plan_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ApiIdempotency(Base):
+    """One stored response per (scope, route, Idempotency-Key): a retried create returns the same receipt, and the
+    same key with a different body is refused (409)."""
+
+    __tablename__ = "api_idempotency"
+    __table_args__ = (UniqueConstraint("scope", "route", "key", name="uq_api_idempotency"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    scope: Mapped[str] = mapped_column(String(64))  # an agency id, or "public"
+    route: Mapped[str] = mapped_column(String(120))
+    key: Mapped[str] = mapped_column(String(200))
+    digest: Mapped[str] = mapped_column(String(64))
+    status_code: Mapped[int] = mapped_column(Integer)
+    response: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -122,7 +149,7 @@ class Membership(Base):
 
 
 class AgentControl(Base):
-    """Per-agency switches for one of the nine agents (recruitops/workforce.py): pause it, or cap its monthly AI
+    """Per-agency switches for one of the agents (recruitops/workforce.py): pause it, or cap its monthly AI
     spend. A paused agent's jobs wait in the queue; nothing is lost or skipped."""
 
     __tablename__ = "agent_controls"

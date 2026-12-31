@@ -31,8 +31,8 @@ Secrets Manager (app secret) ─▶ ECS secrets      CloudWatch logs + alarms �
    ```bash
    aws secretsmanager get-secret-value --secret-id <arn> --query SecretString --output text > /tmp/app.json
    # edit /tmp/app.json: RECRUITOPS_ANTHROPIC_API_KEY, RECRUITOPS_STRIPE_API_KEY, RECRUITOPS_STRIPE_WEBHOOK_SECRET,
-   # RECRUITOPS_STRIPE_PRICES ({"starter":"price_…","professional":"price_…","enterprise":"price_…"}),
-   # RECRUITOPS_GOOGLE_TOKENS ({"<agency id>": {authorized-user token JSON}}),
+   # RECRUITOPS_STRIPE_PRICES ({"starter":"price_…","growth":"price_…","scale":"price_…"}),
+   # RECRUITOPS_GOOGLE_TOKENS ({"<agency id>": {authorized-user token JSON}, "platform": {…}} – "platform" sends agency sign-up mail),
    # RECRUITOPS_GREENHOUSE_CREDENTIALS ({"<employer id>": {"client_id": "…", "client_secret": "…"}})
    aws secretsmanager put-secret-value --secret-id <arn> --secret-string file:///tmp/app.json && shred -u /tmp/app.json
    ```

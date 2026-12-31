@@ -15,7 +15,7 @@ import sys
 
 from sqlalchemy import select, update
 
-from recruitops import audit, checks
+from recruitops import audit, checks, plans
 from recruitops.auth import ROLES, issue_portal_link
 from recruitops.config import get_settings
 from recruitops.db import session_scope
@@ -46,6 +46,25 @@ def _subject(s, t: Tenant, args) -> tuple[str, str]:
     raise SystemExit("give --candidate-email or --contact-email")
 
 
+def contract(doc: dict) -> dict:
+    """The parts of the OpenAPI document that clients depend on: each route's methods, parameters, request fields,
+    response codes, and each schema's fields, types and required list. Stable across FastAPI releases."""
+    def fields(schema: dict) -> dict:
+        props = schema.get("properties") or {}
+        return {"required": sorted(schema.get("required", [])),
+                "fields": {k: v.get("type") or v.get("$ref", "").rsplit("/", 1)[-1] or "any" for k, v in sorted(props.items())}}
+
+    routes = {}
+    for path, methods in sorted(doc.get("paths", {}).items()):
+        for method, op in sorted(methods.items()):
+            body = ((op.get("requestBody") or {}).get("content") or {})
+            routes[f"{method.upper()} {path}"] = {
+                "parameters": sorted(f"{p['in']}:{p['name']}{'*' if p.get('required') else ''}" for p in op.get("parameters", [])),
+                "body": sorted(body), "responses": sorted(op.get("responses", {}))}
+    schemas = {name: fields(s) for name, s in sorted(doc.get("components", {}).get("schemas", {}).items())}
+    return {"routes": routes, "schemas": schemas}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="recruitops-admin")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -54,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--name", required=True)
     a.add_argument("--slug", required=True)
     a.add_argument("--owner", required=True)
-    a.add_argument("--plan", default="internal", choices=["internal", "starter", "professional", "enterprise", "managed"])
+    a.add_argument("--plan", default="internal", choices=list(plans.PLAN_NAMES))
     m = sub.add_parser("set-member")
     m.add_argument("--agency", required=True)
     m.add_argument("--email", required=True)
@@ -67,8 +86,29 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--agency", required=True)
         p.add_argument("--candidate-email")
         p.add_argument("--contact-email")
+    ac = sub.add_parser("agent-check", help="prove each AI agent works, with synthetic data, in an isolated database")
+    ac.add_argument("--agent", action="append", help="an agent name; repeat for several (default: all)")
+    ac.add_argument("--all", action="store_true")
+    ac.add_argument("--live", action="store_true", help="use the configured model instead of the fake one")
+    ac.add_argument("--max-usd", type=float, default=5.0, help="hard cap on model spend for a --live run")
+    ac.add_argument("--out", default="agent-check-report", help="folder for agent-check.json and agent-check.md")
+    ac.add_argument("--database-url", help="use this database instead of a temporary SQLite file")
+    p = sub.add_parser("openapi", help="print the API contract (CI compares it with api-contract.json)")
+    p.add_argument("--full", action="store_true", help="the whole OpenAPI document instead of the contract summary")
     args = ap.parse_args(argv)
 
+    if args.cmd == "agent-check":
+        from recruitops import agentcheck
+
+        return agentcheck.main(args)
+    if args.cmd == "openapi":
+        import json
+
+        from recruitops.api import app
+
+        doc = app.openapi()
+        print(json.dumps(doc if args.full else contract(doc), indent=2, sort_keys=True))
+        return 0
     if args.cmd == "check-config":
         problems = checks.problems(get_settings())
         for p in problems:
@@ -80,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "create-agency":
             if s.scalar(select(Tenant).where(Tenant.slug == args.slug)):
                 raise SystemExit("slug taken")
-            t = Tenant(name=args.name, slug=args.slug, plan=args.plan, branding={"display_name": args.name},
+            t = Tenant(name=args.name, slug=args.slug, plan=plans.canonical(args.plan), branding={"display_name": args.name},
                        subscription_status="active" if args.plan in ("internal", "managed") else "trialing")
             s.add(t)
             s.flush()

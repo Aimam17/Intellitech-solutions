@@ -209,7 +209,7 @@ def test_stripe_webhook_signature_and_dedupe(api, agency, monkeypatch):
     assert api("POST", "/webhooks/stripe", content=payload, headers={"Stripe-Signature": f"t={ts},v1={sig}"})["duplicate"]
     with session_scope() as s:
         t = s.get(Tenant, T)
-        assert t.plan == "enterprise" and t.subscription_status == "active"
+        assert t.plan == "scale" and t.subscription_status == "active"  # the old name maps to its package
         assert s.get(BillingEvent, "evt_1") is not None
     assert not verify_webhook(payload, f"t={ts - 3600},v1={sig}", "whsec_test_only")
 

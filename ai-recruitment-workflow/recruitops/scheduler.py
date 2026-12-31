@@ -1,6 +1,7 @@
 """``recruitops-scheduler``: recurring work for every agency.
 
-Mail polling every ``poll_mail_minutes``; business discovery at 07:00; the daily report and bias monitoring at
+Mail polling every ``poll_mail_minutes``; package housekeeping (trial ends, due downgrades) at 01:00; business
+discovery at 07:00; the daily report and bias monitoring at
 ``daily_report_at``; the retention sweep at 02:00; placement follow-ups at 09:00; outreach follow-ups at 10:00 on
 weekdays; per-use billing on the 1st of the month (all in the firm's time zone). Runs as a long-lived service, or
 with ``--once`` from EventBridge Scheduler. Daily jobs carry the date in their
@@ -17,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from recruitops import plans
 from recruitops import queue as q
 from recruitops.config import Settings, get_settings
 from recruitops.db import init_db, session_scope
@@ -38,7 +40,8 @@ def due_jobs(now_local: datetime, last_poll: datetime | None, settings: Settings
         slot -= timedelta(minutes=slot.minute % max(1, settings.poll_mail_minutes))
         out.append(("communication.ingest", "communication", f"poll-mail:{slot.isoformat()}"))
     day = now_local.date().isoformat()
-    daily = [("07:00", "discovery.scan", "discovery", "discovery-scan", True),
+    daily = [("01:00", "orchestrator.plan_sweep", "orchestrator", "plan-sweep", False),
+             ("07:00", "discovery.scan", "discovery", "discovery-scan", True),
              (settings.daily_report_at, "monitoring.daily", "monitoring", "daily-report", True),
              ("02:00", "compliance.retention_sweep", "monitoring", "retention-sweep", False),
              ("09:00", "followup.sweep", "communication", "follow-up-sweep", False),
@@ -60,9 +63,10 @@ def tick(settings: Settings, last_poll: datetime | None) -> datetime | None:
     now_local = datetime.now(ZoneInfo(settings.firm_timezone))
     jobs = due_jobs(now_local, last_poll, settings)
     with session_scope() as s:
-        for tenant_id in list(s.scalars(select(Tenant.id).where(Tenant.subscription_status.in_(["active", "trialing"])))):
+        for t in list(s.scalars(select(Tenant).where(Tenant.subscription_status.in_(["active", "trialing"])))):
             for job_type, agent, key in jobs:
-                q.enqueue(s, tenant_id=tenant_id, type=job_type, bot=agent, idempotency_key=key)
+                if plans.agent_allowed(t, agent, job_type):  # nothing is queued for agents outside the package
+                    q.enqueue(s, tenant_id=t.id, type=job_type, bot=agent, idempotency_key=key)
     return now_local if any(j[0] == "communication.ingest" for j in jobs) else last_poll
 
 

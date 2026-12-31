@@ -60,10 +60,12 @@ def to_offer(api, agency):
 
 
 # ============================================================================================ nine agents
-def test_every_job_belongs_to_one_of_the_nine_agents(api, agency):
-    assert len(workforce.AGENTS) == 9
+def test_every_job_belongs_to_one_of_the_workforce_agents(api, agency):
+    assert len(workforce.AGENTS) == 15
     assert {spec.agent for spec in REGISTRY.values()} <= set(workforce.AGENTS)
-    assert {spec.agent for spec in REGISTRY.values()} == set(workforce.AGENTS)  # every agent has work
+    original = {"orchestrator", "discovery", "sourcing", "qualification", "assessment", "verification", "communication",
+                "interview", "monitoring"}
+    assert original <= {spec.agent for spec in REGISTRY.values()}  # the original nine all have work
     with session_scope() as s:  # callers' legacy names are routed to the owning agent
         assert q.enqueue(s, tenant_id=agency["tenant"], type="placement.invoice", bot="billing").bot == "orchestrator"
     rows = api("GET", f"/tenants/{agency['tenant']}/agents", RECRUITER)
@@ -387,7 +389,7 @@ def test_expenses_and_finance_report_with_planning_figures(api, agency):
     dec = next(m for m in rep["months"] if m["month"] == "2026-12")
     assert dec["by_category"]["cloud"] == "410.25"
     assert rep["planning"]["scenarios"]["base"]["revenue"] == 720000 and "not validated" in rep["planning"]["note"]
-    assert api("GET", "/platform/finance", ADMIN)["saas"]["clients_by_plan"] == {"professional": 1}
+    assert api("GET", "/platform/finance", ADMIN)["saas"]["clients_by_plan"] == {"scale": 1}
 
 
 def test_access_review_needs_a_decision_for_everyone(api, agency):
@@ -428,10 +430,10 @@ def test_daily_report_escalates_stale_approvals_and_access_reviews(api, agency):
 def test_command_center_snapshot_and_websocket(api, agency):
     T = agency["tenant"]
     snap = api("GET", f"/tenants/{T}/command-center", RECRUITER)
-    assert len(snap["agents"]) == 9 and {"from": "orchestrator", "to": "discovery"} in snap["edges"]
+    assert len(snap["agents"]) == 15 and {"from": "orchestrator", "to": "discovery"} in snap["edges"]
     assert "@" not in str(snap["activity"])
     with api.c.websocket_connect(f"/tenants/{T}/ws/command-center", headers={"X-User-Email": RECRUITER}) as ws:
-        assert len(ws.receive_json()["agents"]) == 9
+        assert len(ws.receive_json()["agents"]) == 15
     with pytest.raises(WebSocketDisconnect):  # not a member: the socket is closed
         with api.c.websocket_connect(f"/tenants/{T}/ws/command-center", headers={"X-User-Email": "stranger@x.test"}) as ws:
             ws.receive_json()

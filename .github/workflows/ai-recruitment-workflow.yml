@@ -33,9 +33,38 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: ruff check recruitops tests
+      - name: Type check (modules listed in pyproject [tool.mypy])
+        run: mypy
+      - name: API contract matches api-contract.json (regenerate with recruitops-admin openapi > api-contract.json)
+        run: |
+          recruitops-admin openapi > /tmp/api-contract.json
+          diff -u api-contract.json /tmp/api-contract.json
       - run: pytest -q
       - name: End-to-end demo (fake providers)
         run: RECRUITOPS_DATABASE_URL=sqlite:////tmp/demo.db RECRUITOPS_FAKE_STATE_DIR=/tmp/fake python -m recruitops.demo
+      - name: Agent check, every agent with the fake model
+        run: recruitops-admin agent-check --all --out agent-check-report
+      - name: Keep the agent-check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-check-report
+          path: ai-recruitment-workflow/agent-check-report/
+          retention-days: 30
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secret scan (gitleaks 8.21.2, checksum-verified)
+        working-directory: .
+        run: |
+          curl -sSfL -o /tmp/gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+          curl -sSfL -o /tmp/gl.txt https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_checksums.txt
+          (cd /tmp && grep " gitleaks_8.21.2_linux_x64.tar.gz$" gl.txt | sed 's/gitleaks_8.21.2_linux_x64.tar.gz/gl.tgz/' | sha256sum -c -)
+          tar -xzf /tmp/gl.tgz -C /tmp gitleaks
+          /tmp/gitleaks detect --no-git --source ai-recruitment-workflow --redact --no-banner
+          /tmp/gitleaks detect --no-git --source .github --redact --no-banner
 
   test-postgres:
     runs-on: ubuntu-latest
