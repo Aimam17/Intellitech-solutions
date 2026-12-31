@@ -355,12 +355,12 @@ def test_careerai_is_off_by_default_and_kept_apart_from_recruiting(api, agency, 
         cand = s.get(Application, A).candidate_id
     tok = portal_token(T, "candidate", cand)
     assert api("GET", "/portal/api/candidate/career", token=tok)["enabled"] is False
-    api("POST", "/portal/api/candidate/career/checkout", token=tok, json={"tier": "basic"}, expect=404)
+    api("POST", "/portal/api/candidate/career/checkout", token=tok, json={}, expect=404)
     monkeypatch.setenv("RECRUITOPS_CAREERAI_ENABLED", "true")
     get_settings.cache_clear()
     api("PATCH", f"/tenants/{T}/settings", OWNER, json={"careerai_enabled": True})
     api("POST", "/portal/api/candidate/career/resume-feedback", token=tok, expect=402)
-    api("POST", "/portal/api/candidate/career/checkout", token=tok, json={"tier": "plus"})
+    api("POST", "/portal/api/candidate/career/checkout", token=tok, json={})
     with session_scope() as s:
         from recruitops.models import CareerSubscription
 

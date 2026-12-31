@@ -126,7 +126,7 @@ All seven offerings from the overview are implemented; prices are proposed plann
 | TalentVerify | $25–$150 per verification | Metered per completed verification; billed monthly to the subscription |
 | TalentAssess | $49–$199 per assessment | Metered per assigned exercise |
 | GovTalent AI | $999–$4,999 a month | Add-on unlocking LCAT mapping and staffing plans on any plan |
-| CareerAI | $29–$149 a month | Candidate subscription (résumé feedback, matching open roles); off until counsel has reviewed fee rules; never visible to recruiters |
+| Candidate career plan | $9.99 a month after a 30-day free trial | Free account for every candidate; trial then one plan (résumé feedback, job matches, interview practice, salary guide); live charges off until counsel signs off; never visible to recruiters ([docs/candidate-plan.md](docs/candidate-plan.md)) |
 
 ## Government contractors
 

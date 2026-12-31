@@ -38,7 +38,12 @@ class Billing(ABC):
 
     @abstractmethod
     def subscription_checkout(self, customer_id: str, price_id: str, success_url: str, cancel_url: str,
-                              metadata: dict) -> str: ...
+                              metadata: dict, trial_end: int | None = None) -> str:
+        """A Stripe Checkout URL. ``trial_end`` (unix seconds): no charge until then."""
+
+    @abstractmethod
+    def cancel_subscription(self, subscription_id: str, at_period_end: bool = True) -> dict:
+        """Stop renewing. Returns {"status", "current_period_end"}."""
 
     @abstractmethod
     def usage_item(self, customer_id: str, amount: Decimal, description: str, metadata: dict,
@@ -71,9 +76,14 @@ class FakeBilling(Billing):
                                  "description": description, "status": "open", "metadata": metadata}
         return InvoiceResult(inv_id, "open", f"https://invoice.example/{inv_id}")
 
-    def subscription_checkout(self, customer_id, price_id, success_url, cancel_url, metadata):
-        self.checkouts = [*getattr(self, "checkouts", []), {"customer": customer_id, "price": price_id, "metadata": metadata}]
+    def subscription_checkout(self, customer_id, price_id, success_url, cancel_url, metadata, trial_end=None):
+        self.checkouts = [*getattr(self, "checkouts", []), {"customer": customer_id, "price": price_id,
+                                                             "metadata": metadata, "trial_end": trial_end}]
         return f"https://checkout.example/{customer_id}/{price_id}"
+
+    def cancel_subscription(self, subscription_id, at_period_end=True):
+        self.cancels = [*getattr(self, "cancels", []), {"subscription": subscription_id, "at_period_end": at_period_end}]
+        return {"status": "active", "current_period_end": None}
 
     def change_subscription(self, subscription_id, price_id, prorate, metadata):
         self.changes = [*getattr(self, "changes", []), {"subscription": subscription_id, "price": price_id,
@@ -142,13 +152,25 @@ class StripeBilling(Billing):
         sent = self._post(f"invoices/{inv['id']}/send", {}, key=f"{idempotency_key}-send")
         return InvoiceResult(sent["id"], sent.get("status", "open"), sent.get("hosted_invoice_url"))
 
-    def subscription_checkout(self, customer_id, price_id, success_url, cancel_url, metadata):
+    def subscription_checkout(self, customer_id, price_id, success_url, cancel_url, metadata, trial_end=None):
         s = self._post("checkout/sessions", {"mode": "subscription", "customer": customer_id,
                                              "line_items[0][price]": price_id, "line_items[0][quantity]": 1,
                                              "success_url": success_url, "cancel_url": cancel_url,
                                              **self._meta(metadata),
+                                             **({"subscription_data[trial_end]": trial_end} if trial_end else {}),
                                              **{f"subscription_data[metadata][{k}]": str(v) for k, v in metadata.items()}})
         return s["url"]
+
+    def cancel_subscription(self, subscription_id, at_period_end=True):
+        if at_period_end:
+            out = self._post(f"subscriptions/{subscription_id}", {"cancel_at_period_end": "true"},
+                             key=f"cancel-{subscription_id}")
+        else:
+            r = self.http.delete(f"{self.base}/subscriptions/{subscription_id}")
+            if r.status_code >= 300:
+                raise BillingError(f"Stripe cancel failed ({r.status_code})")
+            out = r.json()
+        return {"status": out.get("status"), "current_period_end": out.get("current_period_end")}
 
     def usage_item(self, customer_id, amount, description, metadata, idempotency_key):
         item = self._post("invoiceitems", {"customer": customer_id, "amount": _cents(amount), "currency": "usd",

@@ -2,6 +2,7 @@
 
 from recruitops.agents import (  # noqa: F401
     assessment,
+    career,
     communication,
     delivery,
     discovery,

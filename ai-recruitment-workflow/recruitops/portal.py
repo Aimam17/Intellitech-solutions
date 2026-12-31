@@ -513,8 +513,20 @@ async def stripe_webhook(request: Request, s: Session = Depends(get_session)) ->
         sub = s.get(CareerSubscription, meta["career_subscription_id"])
         if sub and sub.tenant_id == tenant_id:
             sub.stripe_subscription_id = obj.get("id")
-            sub.status = "canceled" if event["type"].endswith("deleted") else (
-                "active" if obj.get("status") in ("active", "trialing") else obj.get("status", sub.status))
+            stripe_status = obj.get("status")
+            if event["type"].endswith("deleted"):
+                sub.status = "canceled"
+            elif stripe_status == "trialing" and sub.trial_ends_at:
+                sub.status = "trialing"  # a card is on file; the plan starts when the trial ends
+            elif stripe_status in ("active", "trialing"):
+                sub.status = "active"
+            elif stripe_status:
+                sub.status = stripe_status
+            sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end"))
+            if obj.get("current_period_end"):
+                from datetime import UTC, datetime
+
+                sub.current_period_end = datetime.fromtimestamp(int(obj["current_period_end"]), UTC).replace(tzinfo=None)
             effect = {"career_subscription": sub.id, "status": sub.status}
     elif event["type"].startswith("customer.subscription.") and meta.get("addon") in plans.ADDONS and tenant_id:
         t = s.get(Tenant, tenant_id)

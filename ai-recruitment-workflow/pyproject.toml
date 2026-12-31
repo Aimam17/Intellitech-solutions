@@ -51,7 +51,7 @@ testpaths = ["tests"]
 # Typed so far: the SaaS modules added in the build plan. Widen this list as older modules are cleaned up.
 files = ["recruitops/plans.py", "recruitops/saas.py", "recruitops/agentcheck.py", "recruitops/workforce.py",
          "recruitops/agents/intake.py", "recruitops/agents/packages.py", "recruitops/intake.py",
-         "recruitops/resumes.py"]
+         "recruitops/resumes.py", "recruitops/career.py", "recruitops/agents/career.py"]
 ignore_missing_imports = true
 follow_imports = "silent"
 

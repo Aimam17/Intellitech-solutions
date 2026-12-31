@@ -209,12 +209,13 @@ def stale_approvals(session, tenant_id: str, hours: int) -> int:
 def career_feedback(ctx: AgentContext) -> dict:
     """Advice for a CareerAI subscriber on their own résumé. Stored only on their subscription: recruiters never
     see it, and it is not evidence, a score or part of any application."""
+    from recruitops.career import has_access
     from recruitops.models import CareerSubscription, Document
     from recruitops.redact import redact_text
 
     sub = ctx.owned(CareerSubscription, ctx.payload["subscription_id"])
-    if sub is None or sub.status != "active":
-        return {"skipped": "no active subscription"}
+    if not has_access(sub):
+        return {"skipped": "no active subscription or trial"}
     cand = ctx.owned(Candidate, sub.candidate_id)
     doc = ctx.session.scalar(select(Document).where(Document.candidate_id == cand.id, Document.kind == "resume",
                                                     Document.scan_status == "clean", Document.text_key.is_not(None))

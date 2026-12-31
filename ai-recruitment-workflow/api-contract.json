@@ -92,6 +92,13 @@
         "200"
       ]
     },
+    "GET /portal/api/candidate/career/salary-guide": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
     "GET /portal/api/candidate/documents/{doc_id}": {
       "body": [],
       "parameters": [
@@ -673,7 +680,24 @@
         "422"
       ]
     },
+    "POST /portal/api/candidate/career/cancel": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
     "POST /portal/api/candidate/career/checkout": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/career/interview-practice": {
       "body": [
         "application/json"
       ],
@@ -688,6 +712,13 @@
       "parameters": [],
       "responses": [
         "202"
+      ]
+    },
+    "POST /portal/api/candidate/career/trial": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "201"
       ]
     },
     "POST /portal/api/candidate/consents": {
@@ -1838,14 +1869,6 @@
         "source"
       ]
     },
-    "CareerCheckoutIn": {
-      "fields": {
-        "tier": "string"
-      },
-      "required": [
-        "tier"
-      ]
-    },
     "ChangeIn": {
       "fields": {
         "package": "string"
@@ -1853,6 +1876,12 @@
       "required": [
         "package"
       ]
+    },
+    "CheckoutIn": {
+      "fields": {
+        "tier": "any"
+      },
+      "required": []
     },
     "ClearanceIn": {
       "fields": {
@@ -2199,6 +2228,14 @@
       "required": [
         "granted",
         "purpose"
+      ]
+    },
+    "PracticeIn": {
+      "fields": {
+        "application_id": "string"
+      },
+      "required": [
+        "application_id"
       ]
     },
     "PreferencesIn": {

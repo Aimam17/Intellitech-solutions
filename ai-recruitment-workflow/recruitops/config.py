@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     outreach_follow_up_days: int = 5  # one follow-up after a first contact with no reply (still reviewed)
     interview_max_reschedules: int = 2  # candidate self-service; after this a coordinator takes over
     access_review_days: int = 90
+    careerai_counsel_signed_off: bool = False  # live Stripe charges to candidates stay off until counsel signs off
     careerai_enabled: bool = False  # candidate subscriptions: off until counsel has reviewed (docs/commercial.md)
     candidate_retention_days: int = 730  # inactive candidates are anonymized after this
     record_retention_years: int = 4  # California ADS records: 4 years; Colorado: 3
