@@ -6,7 +6,7 @@ for the product names before using them publicly.
 
 | Offering | Proposed price | How it works in RecruitOps |
 |---|---|---|
-| AI Recruiter SaaS | $299 / $999 / $2,499 a month | Plans `starter`, `professional`, `enterprise` (`plans.py`). Each plan unlocks features and an employer limit. Stripe subscription checkout: `POST /tenants/{id}/billing/checkout`. |
+| AI Recruiter SaaS | $299 / $999 / $2,499 a month | Packages `starter`, `growth`, `scale` (`plans.py`; old names `professional` and `enterprise` map to Growth and Scale). Each package switches on agents and sets limits ([saas-packages.md](saas-packages.md)). Stripe subscription checkout: `POST /tenants/{id}/billing/checkout`; changes: `POST /tenants/{id}/package/change`. |
 | Direct-hire agency | 12–20% of annual salary | Each employer's fee and terms are proposed by a lead and applied only when the owner approves (`POST /employers/{id}/agreement`). Fees outside `fee_percent_min`–`fee_percent_max` are refused. A placement is invoiced only after the candidate accepted the offer and a lead approved the invoice. |
 | Managed recruitment workforce | $4,999+ a month | Plan `managed`: every feature; the agency's team operates the platform for the client. Priced per client. |
 | TalentVerify | $25–$150 per verification | Metered: each completed verification for a SaaS agency records one unit at the agency's price (`unit_prices`, set by the platform operator within the range). Units are reported to the agency's Stripe subscription on the 1st of each month (`billing.report_usage`). |

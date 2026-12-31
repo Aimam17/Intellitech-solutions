@@ -78,7 +78,7 @@ def main() -> int:
         return done
 
     step(1, "Platform admin creates the agency; the owner adds a recruiter and a lead (compliance officer)")
-    T = call("POST", "/tenants", ADMIN, json={"name": "Summit Technical Talent", "slug": "summit-demo", "plan": "professional",
+    T = call("POST", "/tenants", ADMIN, json={"name": "Summit Technical Talent", "slug": "summit-demo", "plan": "scale",
                                              "owner_email": OWNER})["id"]
     call("PUT", f"/tenants/{T}/members", OWNER, json={"email": RECRUITER, "role": "recruiter"})
     call("PUT", f"/tenants/{T}/members", OWNER, json={"email": LEAD, "role": "lead", "compliance_officer": True})

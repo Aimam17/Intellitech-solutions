@@ -4,10 +4,13 @@ This page maps the workflow overview's technical architecture (section 05) to wh
 names a tool and RecruitOps uses an equivalent, the reason is given. "Built" means it is in this folder and tested
 in CI. "Optional" means it is in the code and the Terraform, but switched off until you configure it.
 
-## The nine-agent workforce
+## The agent workforce
 
-`recruitops/workforce.py` defines the master orchestrator and the eight workers. Every job in the queue belongs to
-exactly one of them, so controls, budgets, metrics and the command center all use the same nine names.
+`recruitops/workforce.py` defines the master orchestrator and fourteen workers. Every job in the queue belongs to
+exactly one of them, so controls, budgets, metrics and the command center all use the same names. The agency's
+package decides which agents run ([saas-packages.md](saas-packages.md)). The table lists the agents with code
+today; Intake also handles agency sign-up verification, and Candidate brief, Contracts and finance, ATS sync, Client
+assistant and GovTalent gain their jobs in later phases of the build plan.
 
 | Agent | Jobs it owns | Who decides |
 |---|---|---|
@@ -53,7 +56,7 @@ jobs are independent: workers lease jobs with `FOR UPDATE SKIP LOCKED`, and each
 
 | Overview | RecruitOps |
 |---|---|
-| Next.js + React Flow + WebSockets | Dashboard → Command center: the nine agents as a dependency graph with live state, queue counts, AI spend, caps and pause/resume. Updates over a WebSocket (`/tenants/{id}/ws/command-center`) behind the ALB sign-in; development falls back to polling. |
+| Next.js + React Flow + WebSockets | Dashboard → Command center: the agents as a dependency graph with live state, queue counts, AI spend, caps and pause/resume. Updates over a WebSocket (`/tenants/{id}/ws/command-center`) behind the ALB sign-in; development falls back to polling. |
 | Langfuse for AI traces and costs | OpenTelemetry spans with GenAI attributes (model, tokens, cost, agent), exported over OTLP/HTTP to Langfuse's `/api/public/otel` endpoint (or any collector). No prompt or output text is sent. |
 | Grafana / Prometheus and OpenTelemetry | `/metrics` (bearer token) with job, queue, approval, AI cost and API latency metrics. With `enable_managed_prometheus`, an ADOT sidecar remote-writes to Amazon Managed Prometheus. Import `deploy/grafana/recruitops.json` into Grafana. |
 | CloudWatch / Datadog | CloudWatch logs and alarms (SNS). Datadog can receive the same OTLP traces and Prometheus metrics. |

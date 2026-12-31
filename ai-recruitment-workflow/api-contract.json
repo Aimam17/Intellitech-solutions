@@ -1,0 +1,2210 @@
+{
+  "routes": {
+    "DELETE /tenants/{tenant_id}/expenses/{expense_id}": {
+      "body": [],
+      "parameters": [
+        "path:expense_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "204",
+        "422"
+      ]
+    },
+    "DELETE /tenants/{tenant_id}/members/{email}": {
+      "body": [],
+      "parameters": [
+        "path:email*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "204",
+        "422"
+      ]
+    },
+    "GET /api/v1/agencies/verify": {
+      "body": [],
+      "parameters": [
+        "query:agency*",
+        "query:token*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /api/v1/packages": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /me": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /platform/agencies": {
+      "body": [],
+      "parameters": [
+        "query:status"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /platform/finance": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /platform/products": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/candidate/career": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/candidate/career/jobs": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/candidate/documents/{doc_id}": {
+      "body": [],
+      "parameters": [
+        "path:doc_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /portal/api/candidate/export": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/candidate/me": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/employer/me": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/employer/requisitions": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/employer/submissions/{sub_id}/resume": {
+      "body": [],
+      "parameters": [
+        "path:sub_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /public/{slug}/jobs": {
+      "body": [],
+      "parameters": [
+        "path:slug*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/agents": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/analytics": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/applications/{app_id}": {
+      "body": [],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/approvals": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:status"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/assessments": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/audit": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:entity_id",
+        "query:limit"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/candidates": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:q"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/candidates/{cand_id}": {
+      "body": [],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/candidates/{cand_id}/duplicates": {
+      "body": [],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/candidates/{cand_id}/export": {
+      "body": [],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/command-center": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/compliance/access-reviews": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/compliance/bias-report": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:days",
+        "query:from_stage"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/compliance/data-requests": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:status"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/compliance/overview": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/compliance/policy": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/discovery/signals": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/employers": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/employers/{employer_id}/contacts": {
+      "body": [],
+      "parameters": [
+        "path:employer_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/expenses": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:year"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/finance/report": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:year"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/jobs": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:status"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/launch-readiness": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/lcats/{lcat_id}/qualify/{cand_id}": {
+      "body": [],
+      "parameters": [
+        "path:cand_id*",
+        "path:lcat_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/leads": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:status"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/members": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/onboarding": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/package": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/placements/{pl_id}/follow-ups": {
+      "body": [],
+      "parameters": [
+        "path:pl_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/requisitions": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:status"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/requisitions/{req_id}": {
+      "body": [],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/requisitions/{req_id}/applications": {
+      "body": [],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/settings": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/staffing-plan": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:bid*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/tasks": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:mine",
+        "query:status"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/usage": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:period"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PATCH /tenants/{tenant_id}/employers/{employer_id}": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:employer_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PATCH /tenants/{tenant_id}/leads/{lead_id}": {
+      "body": [],
+      "parameters": [
+        "path:lead_id*",
+        "path:tenant_id*",
+        "query:employer_id",
+        "query:status*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PATCH /tenants/{tenant_id}/settings": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /api/v1/agencies": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "header:Idempotency-Key"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /platform/agencies/{tenant_id}/approve": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /platform/agencies/{tenant_id}/reject": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/assignments/{asg_id}/accommodation": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:asg_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/assignments/{asg_id}/submit": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:asg_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/career/checkout": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/career/resume-feedback": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "202"
+      ]
+    },
+    "POST /portal/api/candidate/consents": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/feedback": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/interviews/{itv_id}/book": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:itv_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/interviews/{itv_id}/reschedule": {
+      "body": [],
+      "parameters": [
+        "path:itv_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/offers/{sub_id}": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:sub_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/requests": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/resume": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/review-mode": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/self-id": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/submissions/{sub_id}": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:sub_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/employer/feedback": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /portal/api/employer/requisitions": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /portal/api/employer/submissions/{sub_id}/decision": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:sub_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /public/{slug}/jobs/{req_id}/apply": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [
+        "path:req_id*",
+        "path:slug*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/ai-topups": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications/{app_id}/evidence/review": {
+      "body": [],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*",
+        "query:notes*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications/{app_id}/interviews": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications/{app_id}/move": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications/{app_id}/outreach": {
+      "body": [],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications/{app_id}/placement": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications/{app_id}/submission": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/approvals/{approval_id}/decision": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:approval_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/assessments": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/assignments/{asg_id}/score": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:asg_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/billing/checkout": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:plan*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/billing/checkout-addon": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates/{cand_id}/anonymize": {
+      "body": [],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*",
+        "query:reason*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates/{cand_id}/clearance": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates/{cand_id}/consents": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates/{cand_id}/documents": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates/{cand_id}/facts": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates/{cand_id}/merge": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/candidates/{cand_id}/portal-link": {
+      "body": [],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*",
+        "query:role"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/compliance/access-reviews": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/compliance/access-reviews/{review_id}/complete": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:review_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/compliance/data-requests/{rid}/resolve": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:rid*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/discovery/scan": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/employers": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/employers/{employer_id}/agreement": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:employer_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/employers/{employer_id}/contacts": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:employer_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/expenses": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/interviews/{itv_id}/cancel": {
+      "body": [],
+      "parameters": [
+        "path:itv_id*",
+        "path:tenant_id*",
+        "query:reason*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/interviews/{itv_id}/notes": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:itv_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/interviews/{itv_id}/reschedule": {
+      "body": [],
+      "parameters": [
+        "path:itv_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/jobs/{job_id}/replay": {
+      "body": [],
+      "parameters": [
+        "path:job_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/lcats": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/leads/{lead_id}/pitch": {
+      "body": [],
+      "parameters": [
+        "path:lead_id*",
+        "path:tenant_id*",
+        "query:contact_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/licenses": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/licenses/{license_id}/import": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [
+        "path:license_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/package/change": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/placements/{pl_id}/status": {
+      "body": [],
+      "parameters": [
+        "path:pl_id*",
+        "path:tenant_id*",
+        "query:status*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/requisitions": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/requisitions/{req_id}/approve-criteria": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/requisitions/{req_id}/source": {
+      "body": [],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/requisitions/{req_id}/status": {
+      "body": [],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*",
+        "query:status*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/staffing-plan": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/submissions/{sub_id}/candidate-decision": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:sub_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/tasks/{task_id}/close": {
+      "body": [],
+      "parameters": [
+        "path:task_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/verifications": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/verifications/{vid}/adverse-action": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [
+        "path:tenant_id*",
+        "path:vid*",
+        "query:stage*"
+      ],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/verifications/{vid}/resolve": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*",
+        "path:vid*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /platform/tenants/{tenant_id}/commercial": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /portal/api/candidate/preferences": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /tenants/{tenant_id}/agents/{agent}": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:agent*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /tenants/{tenant_id}/candidates/{cand_id}/preferences": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /tenants/{tenant_id}/launch/counsel-review": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /tenants/{tenant_id}/members": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /tenants/{tenant_id}/onboarding": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /tenants/{tenant_id}/requisitions/{req_id}/criteria": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    }
+  },
+  "schemas": {
+    "AccessDecision": {
+      "fields": {
+        "decision": "string",
+        "email": "string",
+        "new_role": "any",
+        "note": "any"
+      },
+      "required": [
+        "decision",
+        "email"
+      ]
+    },
+    "AccessReviewDoneIn": {
+      "fields": {
+        "decisions": "array"
+      },
+      "required": [
+        "decisions"
+      ]
+    },
+    "AccommodationIn": {
+      "fields": {
+        "request": "string"
+      },
+      "required": [
+        "request"
+      ]
+    },
+    "AddonCheckoutIn": {
+      "fields": {
+        "product": "string",
+        "tier": "string"
+      },
+      "required": [
+        "product",
+        "tier"
+      ]
+    },
+    "AgentControlIn": {
+      "fields": {
+        "clear_budget": "boolean",
+        "monthly_budget_usd": "any",
+        "paused": "any",
+        "reason": "any"
+      },
+      "required": []
+    },
+    "AgreementIn": {
+      "fields": {
+        "agreement_ref": "string",
+        "agreement_signed_on": "any",
+        "fee_percent": "any",
+        "guarantee_days": "integer",
+        "payment_terms_days": "integer"
+      },
+      "required": [
+        "agreement_ref",
+        "fee_percent",
+        "guarantee_days",
+        "payment_terms_days"
+      ]
+    },
+    "ApplicationIn": {
+      "fields": {
+        "candidate_id": "string",
+        "requisition_id": "string"
+      },
+      "required": [
+        "candidate_id",
+        "requisition_id"
+      ]
+    },
+    "AssessmentIn": {
+      "fields": {
+        "instructions": "string",
+        "rubric": "array",
+        "skill": "string",
+        "time_limit_minutes": "integer",
+        "title": "string"
+      },
+      "required": [
+        "instructions",
+        "rubric",
+        "skill",
+        "title"
+      ]
+    },
+    "Body_apply_public__slug__jobs__req_id__apply_post": {
+      "fields": {
+        "city": "any",
+        "consent_processing": "boolean",
+        "consent_talent_pool": "boolean",
+        "email": "string",
+        "first_name": "string",
+        "human_only_review": "boolean",
+        "last_name": "string",
+        "region": "any",
+        "resume": "string"
+      },
+      "required": [
+        "consent_processing",
+        "email",
+        "first_name",
+        "last_name",
+        "resume"
+      ]
+    },
+    "Body_candidate_resume_portal_api_candidate_resume_post": {
+      "fields": {
+        "file": "string"
+      },
+      "required": [
+        "file"
+      ]
+    },
+    "Body_fcra_adverse_action_tenants__tenant_id__verifications__vid__adverse_action_post": {
+      "fields": {
+        "report": "any",
+        "summary_of_rights": "any"
+      },
+      "required": []
+    },
+    "Body_import_candidates_tenants__tenant_id__licenses__license_id__import_post": {
+      "fields": {
+        "file": "string"
+      },
+      "required": [
+        "file"
+      ]
+    },
+    "Body_upload_document_tenants__tenant_id__candidates__cand_id__documents_post": {
+      "fields": {
+        "file": "string",
+        "kind": "string"
+      },
+      "required": [
+        "file",
+        "kind"
+      ]
+    },
+    "BookIn": {
+      "fields": {
+        "slot": "string"
+      },
+      "required": [
+        "slot"
+      ]
+    },
+    "CandidateDecisionIn": {
+      "fields": {
+        "decision": "string",
+        "evidence": "string"
+      },
+      "required": [
+        "decision",
+        "evidence"
+      ]
+    },
+    "CandidateIn": {
+      "fields": {
+        "city": "any",
+        "clearance_stated": "any",
+        "country": "any",
+        "email": "string",
+        "first_name": "string",
+        "headline": "any",
+        "last_name": "string",
+        "phone": "any",
+        "region": "any",
+        "skills_text": "string",
+        "source": "string",
+        "source_detail": "any",
+        "work_authorization_stated": "any"
+      },
+      "required": [
+        "email",
+        "first_name",
+        "last_name",
+        "source"
+      ]
+    },
+    "CareerCheckoutIn": {
+      "fields": {
+        "tier": "string"
+      },
+      "required": [
+        "tier"
+      ]
+    },
+    "ChangeIn": {
+      "fields": {
+        "package": "string"
+      },
+      "required": [
+        "package"
+      ]
+    },
+    "ClearanceIn": {
+      "fields": {
+        "level": "string",
+        "method": "string",
+        "verified_on": "string"
+      },
+      "required": [
+        "level",
+        "method",
+        "verified_on"
+      ]
+    },
+    "CommercialIn": {
+      "fields": {
+        "addons": "any",
+        "plan": "any",
+        "unit_prices": "any"
+      },
+      "required": []
+    },
+    "ConsentIn": {
+      "fields": {
+        "granted": "boolean",
+        "note": "string",
+        "purpose": "string"
+      },
+      "required": [
+        "granted",
+        "note",
+        "purpose"
+      ]
+    },
+    "ContactIn": {
+      "fields": {
+        "can_decide": "boolean",
+        "email": "string",
+        "name": "string",
+        "title": "any"
+      },
+      "required": [
+        "email",
+        "name"
+      ]
+    },
+    "CounselReviewIn": {
+      "fields": {
+        "notes": "any",
+        "reviewed_on": "string",
+        "reviewer": "string",
+        "topic": "string"
+      },
+      "required": [
+        "reviewed_on",
+        "reviewer",
+        "topic"
+      ]
+    },
+    "CriteriaIn": {
+      "fields": {
+        "criteria": "array"
+      },
+      "required": [
+        "criteria"
+      ]
+    },
+    "DataRequestIn": {
+      "fields": {
+        "application_id": "any",
+        "detail": "any",
+        "kind": "string"
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "DecisionIn": {
+      "fields": {
+        "approve": "boolean",
+        "note": "any"
+      },
+      "required": [
+        "approve"
+      ]
+    },
+    "EmployerDecisionIn": {
+      "fields": {
+        "base_salary": "any",
+        "decision": "string",
+        "note": "string",
+        "start_date": "any"
+      },
+      "required": [
+        "decision",
+        "note"
+      ]
+    },
+    "EmployerIn": {
+      "fields": {
+        "agreement_ref": "any",
+        "agreement_signed_on": "any",
+        "ats": "string",
+        "ats_config": "object",
+        "billing_email": "any",
+        "domain": "any",
+        "fee_percent": "any",
+        "guarantee_days": "integer",
+        "name": "string",
+        "payment_terms_days": "integer",
+        "status": "string"
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "EmployerJobIn": {
+      "fields": {
+        "description": "string",
+        "location": "any",
+        "salary_max": "any",
+        "salary_min": "any",
+        "title": "string",
+        "work_mode": "string"
+      },
+      "required": [
+        "description",
+        "title"
+      ]
+    },
+    "ExpenseIn": {
+      "fields": {
+        "amount": "any",
+        "category": "string",
+        "notes": "any",
+        "recurring": "boolean",
+        "spent_on": "string",
+        "vendor": "string"
+      },
+      "required": [
+        "amount",
+        "category",
+        "spent_on",
+        "vendor"
+      ]
+    },
+    "FactIn": {
+      "fields": {
+        "kind": "string",
+        "source": "string",
+        "value": "string",
+        "verified": "boolean"
+      },
+      "required": [
+        "kind",
+        "value"
+      ]
+    },
+    "FeedbackIn": {
+      "fields": {
+        "comment": "any",
+        "placement_id": "string",
+        "score": "integer",
+        "still_employed": "any"
+      },
+      "required": [
+        "placement_id",
+        "score"
+      ]
+    },
+    "HTTPValidationError": {
+      "fields": {
+        "detail": "array"
+      },
+      "required": []
+    },
+    "InterviewIn": {
+      "fields": {
+        "interviewers": "array",
+        "kind": "string"
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "LcatIn": {
+      "fields": {
+        "clearance_required": "any",
+        "code": "string",
+        "contract": "string",
+        "description": "string",
+        "education_substitution_years": "integer",
+        "min_education": "any",
+        "min_years": "integer",
+        "required_certs": "array",
+        "title": "string"
+      },
+      "required": [
+        "code",
+        "contract",
+        "title"
+      ]
+    },
+    "LicenseIn": {
+      "fields": {
+        "expires_on": "any",
+        "license_ref": "string",
+        "notes": "any",
+        "permitted_uses": "array",
+        "provider": "string"
+      },
+      "required": [
+        "license_ref",
+        "permitted_uses",
+        "provider"
+      ]
+    },
+    "MemberIn": {
+      "fields": {
+        "commission_percent": "any",
+        "compliance_officer": "boolean",
+        "email": "string",
+        "role": "string"
+      },
+      "required": [
+        "email",
+        "role"
+      ]
+    },
+    "MergeIn": {
+      "fields": {
+        "duplicate_id": "string",
+        "note": "string"
+      },
+      "required": [
+        "duplicate_id",
+        "note"
+      ]
+    },
+    "MoveIn": {
+      "fields": {
+        "note": "any",
+        "reason": "any",
+        "stage": "string"
+      },
+      "required": [
+        "stage"
+      ]
+    },
+    "NoteIn": {
+      "fields": {
+        "note": "string",
+        "question_id": "any"
+      },
+      "required": [
+        "note"
+      ]
+    },
+    "OfferDecisionIn": {
+      "fields": {
+        "accept": "boolean",
+        "note": "any"
+      },
+      "required": [
+        "accept"
+      ]
+    },
+    "OnboardingIn": {
+      "fields": {
+        "address": "string",
+        "billing_email": "string",
+        "default_fee_percent": "any",
+        "default_markup_percent": "any",
+        "hiring_states": "array",
+        "legal_name": "string",
+        "logo_url": "any",
+        "recruiting_types": "array",
+        "sender_email": "string"
+      },
+      "required": [
+        "address",
+        "billing_email",
+        "hiring_states",
+        "legal_name",
+        "recruiting_types",
+        "sender_email"
+      ]
+    },
+    "OpenIn": {
+      "fields": {
+        "assessment_ids": "array"
+      },
+      "required": []
+    },
+    "PlacementIn": {
+      "fields": {
+        "base_salary": "any",
+        "employer_decision_note": "string",
+        "fee_percent": "any",
+        "start_date": "string"
+      },
+      "required": [
+        "base_salary",
+        "employer_decision_note",
+        "start_date"
+      ]
+    },
+    "PortalConsentIn": {
+      "fields": {
+        "granted": "boolean",
+        "purpose": "string",
+        "signature": "any"
+      },
+      "required": [
+        "granted",
+        "purpose"
+      ]
+    },
+    "PreferencesIn": {
+      "fields": {
+        "contact_channel": "any",
+        "locations": "any",
+        "min_base_salary": "any",
+        "notes": "any",
+        "relocate": "any",
+        "roles": "any",
+        "work_modes": "any"
+      },
+      "required": []
+    },
+    "RequisitionIn": {
+      "fields": {
+        "clearance_required": "any",
+        "description": "string",
+        "employer_id": "string",
+        "fee_percent": "any",
+        "jurisdictions": "array",
+        "lcat_id": "any",
+        "location": "any",
+        "owner": "any",
+        "salary_max": "any",
+        "salary_min": "any",
+        "title": "string",
+        "work_mode": "string"
+      },
+      "required": [
+        "employer_id",
+        "title"
+      ]
+    },
+    "ResolveIn": {
+      "fields": {
+        "note": "string",
+        "outcome": "string"
+      },
+      "required": [
+        "note",
+        "outcome"
+      ]
+    },
+    "ResolveRequestIn": {
+      "fields": {
+        "resolution": "string",
+        "status": "string"
+      },
+      "required": [
+        "resolution",
+        "status"
+      ]
+    },
+    "ReviewModeIn": {
+      "fields": {
+        "accommodation": "any",
+        "application_id": "string",
+        "human_only": "boolean"
+      },
+      "required": [
+        "application_id"
+      ]
+    },
+    "ScoreIn": {
+      "fields": {
+        "scores": "object"
+      },
+      "required": [
+        "scores"
+      ]
+    },
+    "SelfIdIn": {
+      "fields": {
+        "race_ethnicity": "any",
+        "sex": "any"
+      },
+      "required": []
+    },
+    "SettingsIn": {
+      "fields": {
+        "branding": "any",
+        "careerai_enabled": "any",
+        "focus_areas": "any",
+        "target_locations": "any",
+        "watchlist": "any"
+      },
+      "required": []
+    },
+    "SignupIn": {
+      "fields": {
+        "accept_terms": "boolean",
+        "agency_name": "string",
+        "email": "string",
+        "markets": "array",
+        "owner_name": "string",
+        "package": "string",
+        "phone": "any",
+        "website": "any"
+      },
+      "required": [
+        "accept_terms",
+        "agency_name",
+        "email",
+        "owner_name",
+        "package"
+      ]
+    },
+    "StaffingIn": {
+      "fields": {
+        "bid": "string",
+        "candidate_id": "string",
+        "lcat_id": "string"
+      },
+      "required": [
+        "bid",
+        "candidate_id",
+        "lcat_id"
+      ]
+    },
+    "SubmissionDecisionIn": {
+      "fields": {
+        "approve": "boolean"
+      },
+      "required": [
+        "approve"
+      ]
+    },
+    "SubmissionIn": {
+      "fields": {
+        "summary": "string"
+      },
+      "required": [
+        "summary"
+      ]
+    },
+    "SubmitWorkIn": {
+      "fields": {
+        "text": "string"
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "TenantIn": {
+      "fields": {
+        "name": "string",
+        "owner_email": "string",
+        "plan": "string",
+        "slug": "string"
+      },
+      "required": [
+        "name",
+        "owner_email",
+        "slug"
+      ]
+    },
+    "TopupIn": {
+      "fields": {
+        "note": "any",
+        "usd": "any"
+      },
+      "required": [
+        "usd"
+      ]
+    },
+    "ValidationError": {
+      "fields": {
+        "ctx": "object",
+        "input": "any",
+        "loc": "array",
+        "msg": "string",
+        "type": "string"
+      },
+      "required": [
+        "loc",
+        "msg",
+        "type"
+      ]
+    },
+    "VerificationIn": {
+      "fields": {
+        "application_id": "any",
+        "candidate_id": "string",
+        "claim": "object",
+        "is_consumer_report": "boolean",
+        "kind": "string",
+        "price_usd": "any"
+      },
+      "required": [
+        "candidate_id",
+        "claim",
+        "kind"
+      ]
+    }
+  }
+}

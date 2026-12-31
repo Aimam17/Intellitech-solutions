@@ -14,9 +14,11 @@ for a named person with the right role.
 
 ## What is in the box
 
-The build follows the *AI Recruitment Workflow Overview*: one master orchestrator coordinates eight specialized
-agents (`recruitops/workforce.py`). Every job in the queue belongs to one of the nine, so controls, budgets, metrics
-and the command center use the same names. See [docs/architecture.md](docs/architecture.md) for how the overview's
+The build follows the *AI Recruitment Workflow Overview*: one master orchestrator coordinates specialized agents
+(`recruitops/workforce.py`). Every job in the queue belongs to one agent, so controls, budgets, metrics and the
+command center use the same names. Agencies pick one of three packages (Starter, Growth, Scale), and each higher
+package switches on more agents: see [docs/saas-packages.md](docs/saas-packages.md), which also covers self-serve
+sign-up, the free trial and `recruitops-admin agent-check`, the harness that proves each agent works. See [docs/architecture.md](docs/architecture.md) for how the overview's
 stack maps to this build.
 
 | Agent | What it does here | Who decides |
@@ -116,7 +118,7 @@ All seven offerings from the overview are implemented; prices are proposed plann
 
 | Offering | Price | Mechanism |
 |---|---|---|
-| AI Recruiter SaaS | $299 / $999 / $2,499 a month | Plans `starter` (3 employers), `professional` (15, adds ATS, assessments, verification, analytics, gov-con), `enterprise` (unlimited, white label) |
+| AI Recruiter SaaS | $299 / $999 / $2,499 a month | Packages `starter` (6 agents), `growth` (11) and `scale` (15, white label), with seat, role, client and AI budget limits ([docs/saas-packages.md](docs/saas-packages.md)) |
 | Direct-hire agency | 12–20% of base salary | Owner-approved per-employer agreements; Stripe invoices after a lead's approval |
 | Managed recruitment workforce | $4,999+ a month | Plan `managed` |
 | TalentVerify | $25–$150 per verification | Metered per completed verification; billed monthly to the subscription |
@@ -167,7 +169,10 @@ roadmap and the launch gates (`recruitops-admin launch-check`).
 
 ```
 recruitops/
-  workforce.py               the nine agents and which jobs each owns
+  workforce.py               the agents and which jobs each owns
+  plans.py                   packages: agents, limits, AI budget per package
+  saas.py                    sign-up, trial, onboarding form, package changes, Idempotency-Key handling
+  agentcheck.py              recruitops-admin agent-check: proves each agent works with synthetic data
   api.py, api_ext.py         staff API: pipeline; agents, command center, agreements, finance, access reviews
   portal.py, portal_ext.py   portals (offers, preferences, check-ins, CareerAI), public jobs, Stripe webhook
   candidates.py, launch.py   duplicates, merges, preferences; launch gates

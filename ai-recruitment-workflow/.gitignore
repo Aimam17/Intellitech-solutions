@@ -9,3 +9,4 @@ data/
 *.tfstate*
 *.tfvars
 !terraform.tfvars.example
+agent-check-report/

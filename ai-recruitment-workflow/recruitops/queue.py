@@ -58,7 +58,7 @@ def enqueue(
     delay_seconds: float = 0,
 ) -> Job:
     """Create a job, or return the existing one when the idempotency key was already used."""
-    bot = workforce.agent_for(type, bot)  # every job belongs to one of the nine agents
+    bot = workforce.agent_for(type, bot)  # every job belongs to one of the workforce's agents
     key = idempotency_key or f"{type}:{uuid.uuid4().hex}"
     existing = session.scalar(select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == key))
     if existing is not None:

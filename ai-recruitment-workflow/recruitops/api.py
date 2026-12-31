@@ -167,7 +167,7 @@ def me(p: Principal = Depends(current_principal), s: Session = Depends(get_sessi
 class TenantIn(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     slug: str = Field(pattern=r"^[a-z0-9-]{3,80}$")
-    plan: str = Field(default="internal", pattern="^(internal|starter|professional|enterprise|managed)$")
+    plan: str = Field(default="internal", pattern="^(" + "|".join(plans.PLAN_NAMES) + ")$")
     owner_email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -175,7 +175,7 @@ class TenantIn(BaseModel):
 def create_tenant(body: TenantIn, p: Principal = Depends(platform_admin), s: Session = Depends(get_session)) -> dict:
     if s.scalar(select(Tenant).where(Tenant.slug == body.slug)):
         raise HTTPException(409, "slug taken")
-    t = Tenant(name=body.name, slug=body.slug, plan=body.plan, branding={"display_name": body.name})
+    t = Tenant(name=body.name, slug=body.slug, plan=plans.canonical(body.plan), branding={"display_name": body.name})
     s.add(t)
     s.flush()
     s.add(Membership(tenant_id=t.id, email=body.owner_email.lower(), role="owner", compliance_officer=True,
@@ -203,6 +203,7 @@ def put_member(tenant_id: str, body: MemberIn, p: Principal = Depends(OWNER), s:
         raise HTTPException(400, "you cannot change your own role")
     m = s.scalar(select(Membership).where(Membership.tenant_id == tenant_id, Membership.email == email))
     if m is None:
+        plans.require_capacity(s, tenant(s, tenant_id), "seats")
         m = Membership(tenant_id=tenant_id, email=email, role=body.role, created_by=p.email)
         s.add(m)
     m.role, m.compliance_officer, m.commission_percent = body.role, body.compliance_officer, body.commission_percent
@@ -237,7 +238,7 @@ def get_tenant_settings(tenant_id: str, _: Principal = Depends(VIEWER), s: Sessi
     t = tenant(s, tenant_id)
     return {"name": t.name, "plan": t.plan, "subscription_status": t.subscription_status, "branding": t.branding,
             "settings": t.settings, "addons": t.addons, "unit_prices": t.unit_prices,
-            "features": sorted(plans.PLANS[t.plan]["features"]) if plans.PLANS[t.plan]["features"] != "all" else "all"}
+            "package": plans.describe(t.plan, t.addons)}
 
 
 @router.patch("/settings")
@@ -287,10 +288,7 @@ AGREEMENT_FIELDS = {"fee_percent", "guarantee_days", "payment_terms_days", "agre
 @router.post("/employers", status_code=201)
 def create_employer(tenant_id: str, body: EmployerIn, p: Principal = Depends(RECRUITER), s: Session = Depends(get_session)) -> dict:
     t = tenant(s, tenant_id)
-    limit = plans.PLANS[t.plan]["max_employers"]
-    count = s.scalar(select(func.count(Employer.id)).where(Employer.tenant_id == tenant_id))
-    if limit is not None and count >= limit:
-        raise HTTPException(402, f"the {t.plan} plan covers up to {limit} employers")
+    plans.require_capacity(s, t, "clients")
     if body.ats != "portal":
         plans.require_feature(t, "ats")
     e = Employer(tenant_id=tenant_id, **body.model_dump())
@@ -331,6 +329,9 @@ class ContactIn(BaseModel):
 def add_contact(tenant_id: str, employer_id: str, body: ContactIn, p: Principal = Depends(RECRUITER),
                 s: Session = Depends(get_session)) -> dict:
     owned(s.get(Employer, employer_id), tenant_id, "employer")
+    from recruitops.saas import require_test_data
+
+    require_test_data(tenant(s, tenant_id), body.email)
     c = EmployerContact(tenant_id=tenant_id, employer_id=employer_id, name=body.name, email=body.email.lower(),
                         title=body.title, can_decide=body.can_decide)
     s.add(c)
@@ -477,6 +478,7 @@ def approve_criteria(tenant_id: str, req_id: str, body: OpenIn, p: Principal = D
     r.assessment_ids = body.assessment_ids
     r.criteria_approved_by, r.criteria_approved_at = p.email, utcnow()
     if r.status == "draft":
+        plans.require_capacity(s, tenant(s, tenant_id), "open_roles")
         r.status, r.opened_at = "open", utcnow()
     audit.record(s, tenant_id, p.actor, "requisition.criteria_approved", "requisition", r.id, version=r.criteria_version)
     enqueue(s, tenant_id, "interview.guide", "interview", f"guide:{r.id}:v{r.criteria_version}", requisition_id=r.id)
@@ -489,6 +491,8 @@ def set_requisition_status(tenant_id: str, req_id: str, status: str = Query(patt
     r = owned(s.get(Requisition, req_id), tenant_id, "requisition")
     if status == "open" and not r.criteria_approved_at:
         raise HTTPException(409, "approve the criteria first")
+    if status == "open" and r.status != "open":
+        plans.require_capacity(s, tenant(s, tenant_id), "open_roles")
     r.status = status
     audit.record(s, tenant_id, p.actor, "requisition.status", "requisition", r.id, status=status)
     return {"status": status}
@@ -524,6 +528,9 @@ def create_candidate(tenant_id: str, body: CandidateIn, p: Principal = Depends(R
     from recruitops.agents.communication import is_suppressed
 
     email = body.email.lower()
+    from recruitops.saas import require_test_data
+
+    require_test_data(tenant(s, tenant_id), email)
     if is_suppressed(s, tenant_id, email):
         raise HTTPException(409, "this person asked not to be contacted")
     if s.scalar(select(Candidate.id).where(Candidate.tenant_id == tenant_id, Candidate.email == email)):
@@ -703,6 +710,9 @@ def add_license(tenant_id: str, body: LicenseIn, p: Principal = Depends(LEAD), s
 async def import_candidates(tenant_id: str, license_id: str, file: UploadFile = File(...), p: Principal = Depends(RECRUITER),
                             s: Session = Depends(get_session)) -> dict:
     lic = owned(s.get(DataLicense, license_id), tenant_id, "licence")
+    if tenant(s, tenant_id).sandbox:
+        raise HTTPException(403, "this agency is in its trial and works with test data only: licensed imports "
+                                 "start once the agency has a paid package and has completed onboarding")
     raw = (await file.read(5 * 1024 * 1024 + 1))
     if len(raw) > 5 * 1024 * 1024:
         raise HTTPException(413, "import files are limited to 5 MB")
@@ -1274,7 +1284,7 @@ def staffing_csv(tenant_id: str, bid: str, _: Principal = Depends(RECRUITER), s:
 
 # ============================================================================================ billing
 @router.post("/billing/checkout")
-def checkout(tenant_id: str, plan: str = Query(pattern="^(starter|professional|enterprise)$"), p: Principal = Depends(OWNER),
+def checkout(tenant_id: str, plan: str = Query(pattern="^(starter|growth|scale)$"), p: Principal = Depends(OWNER),
              s: Session = Depends(get_session)) -> dict:
     import json as _json
     import os
@@ -1297,6 +1307,11 @@ from recruitops import api_ext, portal_ext  # noqa: E402
 from recruitops.portal import portal_router, public_router  # noqa: E402
 
 app.include_router(router)
+from recruitops import saas  # noqa: E402
+
+app.include_router(saas.public)
+app.include_router(saas.tenant_router)
+app.include_router(saas.platform)
 app.include_router(api_ext.router, dependencies=[Depends(current_principal)])
 app.include_router(api_ext.platform)
 app.include_router(api_ext.ops)

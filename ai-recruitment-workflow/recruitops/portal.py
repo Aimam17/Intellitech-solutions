@@ -106,6 +106,9 @@ async def apply(slug: str, req_id: str, request: Request, first_name: str = Form
     if not consent_processing:
         raise HTTPException(422, "we need your agreement to process your application")
     email = email.strip().lower()
+    from recruitops.saas import require_test_data
+
+    require_test_data(t, email)
     c = s.scalar(select(Candidate).where(Candidate.tenant_id == t.id, Candidate.email == email))
     if c is None:
         c = Candidate(tenant_id=t.id, first_name=first_name, last_name=last_name, email=email, city=city, region=region,
@@ -523,8 +526,11 @@ async def stripe_webhook(request: Request, s: Session = Depends(get_session)) ->
         if t:
             t.stripe_subscription_id = obj.get("id")
             t.subscription_status = "canceled" if event["type"].endswith("deleted") else obj.get("status", t.subscription_status)
-            if meta.get("plan") in ("starter", "professional", "enterprise"):
-                t.plan = meta["plan"]
+            if meta.get("plan") in plans.PACKAGES or meta.get("plan") in plans.ALIASES:
+                t.plan = plans.canonical(meta["plan"])
+            from recruitops.saas import refresh_sandbox
+
+            refresh_sandbox(t)
             effect = {"tenant": t.id, "status": t.subscription_status, "plan": t.plan}
     s.add(BillingEvent(id=event["id"], tenant_id=tenant_id if tenant_id and s.get(Tenant, tenant_id) else None,
                        type=event["type"], detail=effect))

@@ -15,11 +15,12 @@ from sqlalchemy import select
 from recruitops import (
     agents,  # noqa: F401  (registers handlers)
     audit,
+    plans,
     providers,
     telemetry,
 )
 from recruitops import queue as q
-from recruitops.agents.base import REGISTRY, AgentContext, NotAuthorized
+from recruitops.agents.base import REGISTRY, AgentContext, NotAuthorized, PackageBlocked
 from recruitops.config import get_settings
 from recruitops.db import init_db, session_scope
 from recruitops.models import Job, JobStatus, Tenant
@@ -54,6 +55,9 @@ def run_one(tenant_id: str | None = None) -> str | None:
         try:
             if spec is None:
                 raise q.PermanentError(f"no handler for {job.type}")
+            owner = session.get(Tenant, job.tenant_id)
+            if owner is not None and not plans.agent_allowed(owner, job.bot, job.type):
+                raise PackageBlocked(job.bot, owner.plan)
             result = spec.fn(AgentContext(session, settings, job))
         except q.Reschedule as r:
             if r.keep_changes:
@@ -63,6 +67,9 @@ def run_one(tenant_id: str | None = None) -> str | None:
             q.mark_rescheduled(session, job, r.seconds, r.reason)
         except q.PermanentError as e:
             savepoint.rollback()
+            if isinstance(e, PackageBlocked):
+                audit.record(session, job.tenant_id, f"agent:{job.bot}", "package.blocked", "job", job.id,
+                             job.correlation_id, type=job.type, reason=str(e))
             if isinstance(e, NotAuthorized):
                 audit.record(session, job.tenant_id, f"agent:{job.bot}", "action.blocked", "job", job.id,
                              job.correlation_id, blocked_action=e.action, reason=e.reason,

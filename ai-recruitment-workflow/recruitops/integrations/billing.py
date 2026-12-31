@@ -45,6 +45,10 @@ class Billing(ABC):
                    idempotency_key: str) -> str:
         """A pending invoice item: Stripe adds it to the customer's next subscription invoice."""
 
+    @abstractmethod
+    def change_subscription(self, subscription_id: str, price_id: str, prorate: bool, metadata: dict) -> dict:
+        """Move a subscription to another price. Returns {"status", "current_period_end" (unix seconds)}."""
+
 
 class FakeBilling(Billing):
     def __init__(self):
@@ -71,6 +75,11 @@ class FakeBilling(Billing):
         self.checkouts = [*getattr(self, "checkouts", []), {"customer": customer_id, "price": price_id, "metadata": metadata}]
         return f"https://checkout.example/{customer_id}/{price_id}"
 
+    def change_subscription(self, subscription_id, price_id, prorate, metadata):
+        self.changes = [*getattr(self, "changes", []), {"subscription": subscription_id, "price": price_id,
+                                                         "prorate": prorate, "metadata": metadata}]
+        return {"status": "active", "current_period_end": None}
+
     def usage_item(self, customer_id, amount, description, metadata, idempotency_key):
         self.items = getattr(self, "items", {})
         if idempotency_key not in self.items:
@@ -94,6 +103,21 @@ class StripeBilling(Billing):
         if r.status_code >= 300:
             raise BillingError(f"Stripe {path} failed ({r.status_code}): {r.json().get('error', {}).get('message', '')}")
         return r.json()
+
+    def _get(self, path: str) -> dict:
+        r = self.http.get(f"{self.base}/{path}")
+        if r.status_code >= 300:
+            raise BillingError(f"Stripe {path} failed ({r.status_code}): {r.json().get('error', {}).get('message', '')}")
+        return r.json()
+
+    def change_subscription(self, subscription_id, price_id, prorate, metadata):
+        current = self._get(f"subscriptions/{subscription_id}")
+        item = current["items"]["data"][0]["id"]
+        out = self._post(f"subscriptions/{subscription_id}",
+                         {"items[0][id]": item, "items[0][price]": price_id,
+                          "proration_behavior": "create_prorations" if prorate else "none", **self._meta(metadata)},
+                         key=f"change-{subscription_id}-{price_id}-{int(prorate)}")
+        return {"status": out.get("status"), "current_period_end": out.get("current_period_end")}
 
     @staticmethod
     def _meta(metadata: dict) -> dict:

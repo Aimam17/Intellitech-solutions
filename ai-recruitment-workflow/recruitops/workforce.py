@@ -1,4 +1,5 @@
-"""The nine-agent workforce from the workflow overview: one master orchestrator and eight specialized workers.
+"""The agent workforce: one master orchestrator and fourteen specialized workers. Which of them run for an agency
+depends on its package (recruitops/plans.py).
 
 Every job in the queue belongs to exactly one of these agents (``agent_for``), so per-agent controls, budgets,
 metrics and the command center all use the same names. The orchestrator itself is the queue, the policy table and
@@ -41,6 +42,24 @@ AGENTS: dict[str, Agent] = {a.name: a for a in (
     Agent("monitoring", "Monitoring & analytics",
           "Track workflow health, cost, funnel conversion, placements, revenue and fairness indicators.",
           ("orchestrator",)),
+    Agent("intake", "Intake",
+          "Receive employer inquiries, candidate sign-ups and onboarding forms; route each to its owner once.",
+          ("orchestrator",)),
+    Agent("brief", "Candidate brief",
+          "Draft versioned candidate briefs separating the candidate's account, what was observed and what is open.",
+          ("qualification", "interview")),
+    Agent("contracts", "Contracts & finance",
+          "Track contract engagements, approved hours, invoices, supplier bills, margin and the cash reserve.",
+          ("orchestrator",)),
+    Agent("ats", "ATS sync",
+          "Reconcile records with an employer's applicant tracking system; route conflicts to a person.",
+          ("communication",)),
+    Agent("client_assistant", "Client assistant",
+          "Answer a client's questions from the briefs approved for that client only; decline everything else.",
+          ("brief",)),
+    Agent("govtalent", "GovTalent",
+          "Labour-category qualification and staffing plans for government contracts, from stated evidence only.",
+          ("qualification",)),
 )}
 
 # Job-type prefix (or exact type) -> agent. Most specific match wins.
@@ -61,6 +80,12 @@ _ROUTES: dict[str, str] = {
     "interview.": "interview",
     "monitoring.": "monitoring",
     "compliance.": "monitoring",  # retention sweep, fairness monitoring
+    "intake.": "intake",
+    "brief.": "brief",
+    "contracts.": "contracts",
+    "ats.": "ats",
+    "assistant.": "client_assistant",
+    "govcon.": "govtalent",
     "placement.": "orchestrator",
     "employer.": "orchestrator",
     "billing.": "orchestrator",
@@ -70,7 +95,7 @@ _ROUTES: dict[str, str] = {
 
 def agent_for(job_type: str, fallback: str | None = None) -> str:
     """The agent that owns a job type. Unknown types go to the orchestrator (or the caller's fallback if it names
-    one of the nine agents)."""
+    one of the agents)."""
     if job_type in _ROUTES:
         return _ROUTES[job_type]
     best = max((p for p in _ROUTES if p.endswith(".") and job_type.startswith(p)), key=len, default=None)
