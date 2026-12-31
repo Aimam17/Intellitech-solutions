@@ -116,12 +116,17 @@ def require_capacity(session, tenant, kind: str) -> None:
 def ai_budget(tenant, default: float | Decimal, month: str | None = None) -> Decimal:
     """The agency's AI budget this month: its package's allowance plus owner-approved top-ups. Internal and managed
     agencies use the platform default."""
+    from recruitops.config import get_settings
+
     allowance = package(tenant.plan)["ai_budget_usd"]
     if allowance is None:
-        return Decimal(str(default))
-    month = month or date.today().strftime("%Y-%m")
-    topups = ((tenant.settings or {}).get("ai_topups") or {}).get(month, [])
-    return Decimal(allowance) + sum((Decimal(str(t["usd"])) for t in topups), Decimal(0))
+        budget = Decimal(str(default))
+    else:
+        month = month or date.today().strftime("%Y-%m")
+        topups = ((tenant.settings or {}).get("ai_topups") or {}).get(month, [])
+        budget = Decimal(allowance) + sum((Decimal(str(t["usd"])) for t in topups), Decimal(0))
+    ceiling = get_settings().llm_budget_ceiling_usd
+    return min(budget, Decimal(str(ceiling))) if ceiling is not None else budget
 
 
 def describe(plan: str | None, addons: list[str] | None = None) -> dict:

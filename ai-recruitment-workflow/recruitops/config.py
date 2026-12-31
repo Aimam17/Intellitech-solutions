@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-5"
     llm_monthly_budget_usd: float = 150.0
+    # Optional platform-wide ceiling on any one agency's monthly AI spend, whatever its package (agent-check --live).
+    llm_budget_ceiling_usd: float | None = None
     llm_input_cost_per_mtok: float = 3.0
     llm_output_cost_per_mtok: float = 15.0
 

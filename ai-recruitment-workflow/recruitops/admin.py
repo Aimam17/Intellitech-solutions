@@ -93,6 +93,11 @@ def main(argv: list[str] | None = None) -> int:
     ac.add_argument("--max-usd", type=float, default=5.0, help="hard cap on model spend for a --live run")
     ac.add_argument("--out", default="agent-check-report", help="folder for agent-check.json and agent-check.md")
     ac.add_argument("--database-url", help="use this database instead of a temporary SQLite file")
+    so = sub.add_parser("agent-signoff", help="record a founder's sign-off for agents that passed a --live agent-check")
+    so.add_argument("--report", required=True, help="agent-check.json from a --live run")
+    so.add_argument("--agent", action="append", required=True)
+    so.add_argument("--by", required=True, help="the founder signing off")
+    so.add_argument("--notes", default="")
     p = sub.add_parser("openapi", help="print the API contract (CI compares it with api-contract.json)")
     p.add_argument("--full", action="store_true", help="the whole OpenAPI document instead of the contract summary")
     args = ap.parse_args(argv)
@@ -101,6 +106,17 @@ def main(argv: list[str] | None = None) -> int:
         from recruitops import agentcheck
 
         return agentcheck.main(args)
+    if args.cmd == "agent-signoff":
+        from recruitops import agentcheck
+
+        try:
+            for row in agentcheck.signoff(args.report, args.agent, args.by, args.notes):
+                print(row)
+        except ValueError as e:
+            print(f"not signed off: {e}")
+            return 1
+        print(f"added to {agentcheck.LOG}; commit it in a pull request")
+        return 0
     if args.cmd == "openapi":
         import json
 

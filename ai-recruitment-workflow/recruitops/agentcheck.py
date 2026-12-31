@@ -105,7 +105,7 @@ def _prepare_env(workdir: Path, live: bool, max_usd: float, database_url: str | 
            "MAIL_PROVIDER": "fake", "CALENDAR_PROVIDER": "fake", "BILLING_PROVIDER": "fake",
            "PLATFORM_ADMINS": ADMIN, "AUTH_MODE": "dev", "ENVIRONMENT": "development",
            "JOB_BACKOFF_BASE_SECONDS": "0", "RATE_LIMIT_PER_MINUTE": "100000",
-           "LLM_MONTHLY_BUDGET_USD": str(max_usd)}
+           "LLM_MONTHLY_BUDGET_USD": str(max_usd), "LLM_BUDGET_CEILING_USD": str(max_usd)}
     if not live:
         env["LLM_PROVIDER"] = "fake"
     for k, v in env.items():
@@ -879,6 +879,51 @@ def _markdown(report: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+LOG = Path(__file__).resolve().parent.parent / "docs" / "agent-verification-log.md"
+LOG_HEADER = """# Agent verification log
+
+An agent is **verified** when it has passed agent-check with the fake model (CI, on every change) and with the real
+model, and a founder has read the outputs the report lists. Rows are added by
+`recruitops-admin agent-signoff --report <live agent-check.json> --agent <name> --by "<name>"` and committed through a
+pull request, so every sign-off is reviewed. A later change to an agent's code means checking it again.
+
+| Signed on | Agent | Verified by | Live report (sha256) | Report time | Notes |
+| --- | --- | --- | --- | --- | --- |
+"""
+
+
+def signoff(report_path: str, agents: list[str], by: str, notes: str = "", log: Path = LOG) -> list[str]:
+    """Record a founder's sign-off for agents that passed a live run. Refuses anything else."""
+    import hashlib
+
+    raw = Path(report_path).read_bytes()
+    report = json.loads(raw)
+    if report.get("model") != "live":
+        raise ValueError("sign-off needs a report from a --live run (the real model)")
+    if not by.strip():
+        raise ValueError("say who is signing off (--by)")
+    status = {a["agent"]: a["status"] for a in report.get("agents", [])}
+    bad = [a for a in agents if status.get(a) != "passed"]
+    if bad:
+        raise ValueError("these agents did not pass in that report: " + ", ".join(bad))
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    if not log.exists():
+        log.write_text(LOG_HEADER)
+    clean = notes.replace("|", "/").replace("\n", " ").strip()
+    rows = [f"| {time.strftime('%Y-%m-%d')} | {a} | {by.strip()} | {digest} | {report.get('generated_at', '')} | {clean} |"
+            for a in agents]
+    with log.open("a") as fh:
+        fh.write("\n".join(rows) + "\n")
+    return rows
+
+
+def verified(log: Path = LOG) -> set[str]:
+    if not log.exists():
+        return set()
+    return {line.split("|")[2].strip() for line in log.read_text().splitlines()
+            if line.startswith("| 2") and line.count("|") >= 7}
+
+
 def main(args) -> int:
     from recruitops import workforce
 
@@ -888,8 +933,9 @@ def main(args) -> int:
             print(f"unknown agent {a}; choose from {', '.join(workforce.AGENTS)}")
             return 2
     report = run(agents, live=args.live, max_usd=args.max_usd, out_dir=args.out, database_url=args.database_url)
+    done = verified()
     for a in report["agents"]:
-        print(f"{a['status']:>14}  {a['title']}")
+        print(f"{a['status']:>14}  {a['title']}" + ("  (signed off)" if a["agent"] in done else ""))
     if report["walk_errors"]:
         print("steps that failed:\n  " + "\n  ".join(report["walk_errors"]))
     print(f"report: {args.out}/agent-check.md" if args.out else "")
