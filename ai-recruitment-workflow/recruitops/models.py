@@ -890,13 +890,30 @@ class CareerSubscription(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
     candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"))
-    tier: Mapped[str] = mapped_column(String(20))  # basic, plus, pro
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, active, canceled
+    tier: Mapped[str] = mapped_column(String(20))  # monthly (older rows: basic, plus, pro)
+    # trialing, active, free (trial over, no card), pending (checkout started), canceled
+    status: Mapped[str] = mapped_column(String(20), default="pending")
     stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(80))
     feedback: Mapped[list] = mapped_column(JSON, default=list)  # [{"at", "suggestions": [{"area", "suggestion"}]}]
+    trial_started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime)
+    reminders: Mapped[list] = mapped_column(JSON, default=list)  # trial days a reminder went out for: [23, 28]
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class CareerTrialClaim(Base):
+    """One free trial per email address per agency, kept as a hash so it outlives account deletion."""
+
+    __tablename__ = "career_trial_claims"
+    __table_args__ = (UniqueConstraint("tenant_id", "email_hash", name="uq_career_trial_claim"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    email_hash: Mapped[str] = mapped_column(String(64))
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Expense(Base):

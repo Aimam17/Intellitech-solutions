@@ -36,7 +36,7 @@ def is_suppressed(session, tenant_id: str, email: str) -> bool:
 
 
 # Replies to something the person started themselves (a sign-up), sent once, to the address they gave.
-SELF_INITIATED = {"signup_welcome"}
+SELF_INITIATED = {"signup_welcome", "career_trial_reminder", "career_trial_ended"}
 
 
 def engaged(session, candidate_id: str | None, purpose: str | None = None) -> bool:

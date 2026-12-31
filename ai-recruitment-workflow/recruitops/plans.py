@@ -145,8 +145,8 @@ PRODUCTS: dict[str, dict[str, Any]] = {
     "talentassess": {"title": "TalentAssess", "unit": "assessment", "range": (49, 199), "default": 99},
     "govtalent": {"title": "GovTalent AI", "unit": "month", "range": (999, 4999), "agents": {"govtalent"},
                   "tiers": {"team": 999, "program": 2499, "enterprise": 4999}},
-    "careerai": {"title": "CareerAI", "unit": "month", "range": (29, 149),
-                 "tiers": {"basic": 29, "plus": 79, "pro": 149}},
+    "careerai": {"title": "Candidate career plan", "unit": "month", "price_usd": "9.99", "trial_days": 30,
+                 "tiers": {"monthly": "9.99"}},
 }
 ADDONS = {"govtalent"}  # add-ons an agency can hold on top of any package
 METERED = {"talentverify", "talentassess"}

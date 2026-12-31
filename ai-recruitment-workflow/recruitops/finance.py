@@ -162,13 +162,15 @@ def platform_finance(s: Session) -> dict:
         if t.plan == "internal":
             continue
         by_plan[t.plan] += 1
-        mrr += Decimal(plans.PLANS[t.plan]["price_usd"])
+        if t.subscription_status == "active":  # a free trial is not revenue
+            mrr += Decimal(plans.PLANS[t.plan]["price_usd"])
         for a in t.addons or []:
             addons[a] += 1
             mrr += Decimal(min(plans.PRODUCTS[a]["tiers"].values()))
     career = dict(s.execute(select(CareerSubscription.tier, func.count()).where(CareerSubscription.status == "active")
                             .group_by(CareerSubscription.tier)).all())
-    career_mrr = sum((Decimal(plans.PRODUCTS["careerai"]["tiers"][tier]) * n for tier, n in career.items()), Decimal(0))
+    price = Decimal(plans.PRODUCTS["careerai"]["price_usd"])  # one plan; older tiers count at today's price
+    career_mrr = sum((price * n for n in career.values()), Decimal(0))
     since = (date.today().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
     usage = dict(s.execute(select(UsageRecord.product, func.sum(UsageRecord.unit_price)).where(UsageRecord.period >= since)
                            .group_by(UsageRecord.product)).all())
