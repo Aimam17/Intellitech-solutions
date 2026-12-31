@@ -10,6 +10,10 @@ TEMPLATES: dict[str, tuple[str, str]] = {
                       "Hi {first_name},\n\nHere is your private link to see and manage your application for {role}, "
                       "approve or decline next steps, and control how your data is used:\n{link}\n\n"
                       "The link expires in {days} days.\n\n{sender}"),
+    "signup_welcome": ("Your profile with {agency}",
+                       "Hi {first_name},\n\nThanks for joining {agency}. Here is your private link to your profile, "
+                       "where you can add or change your résumé, tell us what you are looking for, and control how your "
+                       "data is used:\n{link}\n\nThe link expires in {days} days.\n\n{sender}"),
     "consent_request": ("Next step for {role}",
                         "Hi {first_name},\n\nThanks for your interest in {role}. Before we review your application, "
                         "please confirm how we may use your information and upload or confirm your résumé:\n{link}\n\n{sender}"),
@@ -53,7 +57,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
 }
 
 # Messages that are transactional for an engaged candidate (may auto-send when policy allows).
-TRANSACTIONAL = {"portal_access", "consent_request", "assessment_invite", "interview_slots", "interview_confirmed",
+TRANSACTIONAL = {"portal_access", "signup_welcome", "consent_request", "assessment_invite", "interview_slots", "interview_confirmed",
                  "submission_approval", "status_update", "interview_rescheduled", "offer_received", "retention_checkin",
                  "employer_checkin"}
 

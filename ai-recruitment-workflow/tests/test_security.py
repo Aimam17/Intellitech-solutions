@@ -168,11 +168,13 @@ def test_uploads_are_validated(api, agency):
     T = agency["tenant"]
     cid = api("POST", f"/tenants/{T}/candidates", RECRUITER,
               json={"first_name": "A", "last_name": "B", "email": "ab@example.com", "source": "referral"})["id"]
-    for name, data, ctype in (("cv.exe", b"MZ\x90\x00", "application/octet-stream"),
-                              ("cv.pdf", b"not a pdf", "application/pdf"),
-                              ("cv.txt", b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*", "text/plain")):
+    for name, data, ctype, code in (("cv.exe", b"MZ\x90\x00", "application/octet-stream", 422),  # not PDF or Word
+                                    ("cv.pdf", b"not a pdf", "application/pdf", 400),
+                                    ("cv.pdf", b"%PDF-1.4 X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+                                     "application/pdf", 400),
+                                    ("cv.pdf", b"%PDF-1.4" + b"x" * (5 * 1024 * 1024), "application/pdf", 413)):
         api("POST", f"/tenants/{T}/candidates/{cid}/documents", RECRUITER, data={"kind": "resume"},
-            files={"file": (name, io.BytesIO(data), ctype)}, expect=400)
+            files={"file": (name, io.BytesIO(data), ctype)}, expect=code)
 
 
 def test_guardduty_mode_waits_for_the_scan_tag(api, agency, monkeypatch):

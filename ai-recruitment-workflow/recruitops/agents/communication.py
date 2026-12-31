@@ -35,7 +35,13 @@ def is_suppressed(session, tenant_id: str, email: str) -> bool:
                                                        Suppression.email.in_([email, hashed]))) is not None
 
 
-def engaged(session, candidate_id: str | None) -> bool:
+# Replies to something the person started themselves (a sign-up), sent once, to the address they gave.
+SELF_INITIATED = {"signup_welcome"}
+
+
+def engaged(session, candidate_id: str | None, purpose: str | None = None) -> bool:
+    if purpose in SELF_INITIATED:
+        return True
     if not candidate_id:
         return False
     return session.scalar(select(Application.id).where(Application.candidate_id == candidate_id,
@@ -58,7 +64,7 @@ def queue_message(ctx: AgentContext, *, to: str, subject: str, body: str, purpos
     ctx.session.add(msg)
     ctx.session.flush()
     action = action_for(ctx, msg)
-    d = ctx.decide(action, engaged=engaged(ctx.session, candidate_id))
+    d = ctx.decide(action, engaged=engaged(ctx.session, candidate_id, purpose))
     if d.agent_may_execute:
         ctx.enqueue("communication.send", "communication", {"message_id": msg.id}, key=f"send:{msg.id}")
     else:
@@ -97,7 +103,7 @@ def send(ctx: AgentContext) -> dict:
         raise NotAuthorized("message.send", "message not found for this agency")
     if msg.status == "sent":
         return {"already_sent": msg.provider_message_id}
-    ctx.require_authorization(action_for(ctx, msg), engaged=engaged(ctx.session, msg.candidate_id))
+    ctx.require_authorization(action_for(ctx, msg), engaged=engaged(ctx.session, msg.candidate_id, msg.purpose))
     if msg.purpose not in LEGALLY_REQUIRED:
         if is_suppressed(ctx.session, ctx.tenant_id, msg.to_address):
             msg.status = "failed"

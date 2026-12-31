@@ -583,10 +583,16 @@ async def upload_document(tenant_id: str, cand_id: str, kind: str = Form(pattern
 
 async def store_upload(s: Session, tenant_id: str, c: Candidate, kind: str, file: UploadFile, actor: str) -> dict:
     from recruitops import providers
+    from recruitops.resumes import RESUME_MAX_BYTES, ResumeRejected, check_resume
     from recruitops.storage import ScannerUnavailable
 
     limit = get_settings().max_upload_mb * 1024 * 1024
-    data = await file.read(limit + 1)
+    data = await file.read(max(limit, RESUME_MAX_BYTES) + 1)
+    if kind == "resume":  # résumés: PDF or Word, at most 5 MB
+        try:
+            check_resume(file.filename or "", len(data))
+        except ResumeRejected as e:
+            raise HTTPException(e.status, str(e)) from e
     try:
         ext = validate_upload(file.filename or "file", file.content_type or "", data)
     except IntakeRejected as e:
@@ -1312,6 +1318,11 @@ from recruitops import saas  # noqa: E402
 app.include_router(saas.public)
 app.include_router(saas.tenant_router)
 app.include_router(saas.platform)
+from recruitops import intake  # noqa: E402
+
+app.include_router(intake.public)
+app.include_router(intake.portal)
+app.include_router(intake.staff)
 app.include_router(api_ext.router, dependencies=[Depends(current_principal)])
 app.include_router(api_ext.platform)
 app.include_router(api_ext.ops)

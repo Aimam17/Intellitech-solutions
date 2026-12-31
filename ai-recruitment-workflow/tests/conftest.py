@@ -9,6 +9,7 @@ from recruitops import providers
 from recruitops.config import get_settings
 from recruitops.db import init_db, session_scope
 from recruitops.models import Job, JobStatus, utcnow
+from recruitops.resumes import text_pdf
 from recruitops.worker import run_until_idle
 
 # CI also runs the suite against PostgreSQL: set RECRUITOPS_TEST_DATABASE_URL.
@@ -109,7 +110,7 @@ def agency(api):
 def apply(api, agency, email="jordan.rivera@example.com", resume=RESUME, **extra):
     data = {"first_name": "Jordan", "last_name": "Rivera", "email": email, "consent_processing": "true", **extra}
     out = api("POST", f"/public/summit/jobs/{agency['req']}/apply", data=data,
-              files={"resume": ("resume.txt", io.BytesIO(resume.encode()), "text/plain")})
+              files={"resume": ("resume.pdf", io.BytesIO(text_pdf(resume)), "application/pdf")})
     drain()
     return out["application_id"]
 
