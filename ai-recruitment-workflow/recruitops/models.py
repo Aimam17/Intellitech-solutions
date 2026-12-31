@@ -115,6 +115,31 @@ class Tenant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class Inquiry(Base):
+    """An employer inquiry from the public site. Phase 5 turns these into the sales inbox (owner, stage, follow-up,
+    deal value); ``version`` guards edits (If-Match)."""
+
+    __tablename__ = "inquiries"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="employer")
+    full_name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    company: Mapped[str | None] = mapped_column(String(200))
+    message: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(40), default="website")
+    stage: Mapped[str] = mapped_column(String(30), default="new")
+    owner: Mapped[str | None] = mapped_column(String(254))
+    follow_up_at: Mapped[datetime | None] = mapped_column(DateTime)
+    value_cents: Mapped[int | None] = mapped_column(Integer)
+    employer_id: Mapped[str | None] = mapped_column(ForeignKey("employers.id"))
+    notes: Mapped[list] = mapped_column(JSON, default=list)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class ApiIdempotency(Base):
     """One stored response per (scope, route, Idempotency-Key): a retried create returns the same receipt, and the
     same key with a different body is refused (409)."""
@@ -294,6 +319,9 @@ class Employer(Base):
     ats_config: Mapped[dict] = mapped_column(JSON, default=dict)  # e.g. {"source_id": 123}; credentials live in secrets
     stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
     billing_email: Mapped[str | None] = mapped_column(String(320))
+    # Client onboarding form: billing contact, purchase order, staffing partner, engagement types.
+    profile: Mapped[dict] = mapped_column(JSON, default=dict)
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -361,6 +389,10 @@ class Requisition(Base):
     owner: Mapped[str | None] = mapped_column(String(320))  # recruiter responsible
     source: Mapped[str] = mapped_column(String(30), default="recruiter")  # recruiter, employer_portal
     submitted_by_contact_id: Mapped[str | None] = mapped_column(ForeignKey("employer_contacts.id"))
+    # Role request form: business outcome, essential and teachable skills, start date, interview steps.
+    role_details: Mapped[dict] = mapped_column(JSON, default=dict)
+    engagement_type: Mapped[str] = mapped_column(String(20), default="direct_hire")  # direct_hire, contract
+    bill_rate_cents: Mapped[int | None] = mapped_column(Integer)  # contract roles: hourly bill rate
     opened_at: Mapped[datetime | None] = mapped_column(DateTime)
     filled_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

@@ -18,7 +18,9 @@ The build follows the *AI Recruitment Workflow Overview*: one master orchestrato
 (`recruitops/workforce.py`). Every job in the queue belongs to one agent, so controls, budgets, metrics and the
 command center use the same names. Agencies pick one of three packages (Starter, Growth, Scale), and each higher
 package switches on more agents: see [docs/saas-packages.md](docs/saas-packages.md), which also covers self-serve
-sign-up, the free trial and `recruitops-admin agent-check`, the harness that proves each agent works. See [docs/architecture.md](docs/architecture.md) for how the overview's
+sign-up, the free trial and `recruitops-admin agent-check`, the harness that proves each agent works.
+[docs/intake-forms.md](docs/intake-forms.md) lists the public and portal forms (employer inquiry, candidate sign-up,
+profile, résumé upload and builder, client onboarding, role requests). See [docs/architecture.md](docs/architecture.md) for how the overview's
 stack maps to this build.
 
 | Agent | What it does here | Who decides |

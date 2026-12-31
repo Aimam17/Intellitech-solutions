@@ -110,10 +110,12 @@ def main() -> int:
     print(f"     public job page lists: {[j['title'] for j in jobs['jobs']]}")
 
     step(5, "Candidate applies on the public page with consent and a résumé")
+    from recruitops.resumes import text_pdf
+
     applied = call("POST", f"/public/summit-demo/jobs/{R}/apply",
                    data={"first_name": "Jordan", "last_name": "Rivera", "email": "jordan.rivera@example.com",
                          "city": "Denver", "region": "CO", "consent_processing": "true", "consent_talent_pool": "true"},
-                   files={"resume": ("jordan-rivera.txt", io.BytesIO(RESUME.encode()), "text/plain")})
+                   files={"resume": ("jordan-rivera.pdf", io.BytesIO(text_pdf(RESUME)), "application/pdf")})
     A = applied["application_id"]
     work()
     print(f"     review queue: {approve_all(LEAD)}")

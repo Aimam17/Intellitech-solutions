@@ -168,10 +168,12 @@ def _portal_token(tenant: str, kind: str, subject_id: str) -> str:
 
 
 def _apply(api: _Client, slug: str, req: str, who: str) -> dict:
+    from recruitops.resumes import text_pdf
+
     first, last, email = PEOPLE[who]
     return api("POST", f"/public/{slug}/jobs/{req}/apply",
                data={"first_name": first, "last_name": last, "email": email, "consent_processing": "true"},
-               files={"resume": (f"{who}.txt", io.BytesIO(RESUMES[who].encode()), "text/plain")})
+               files={"resume": (f"{who}.pdf", io.BytesIO(text_pdf(RESUMES[who])), "application/pdf")})
 
 
 # ============================================================================================ the walk
@@ -275,7 +277,7 @@ def _walk(w: World) -> None:
         big = api.c.post(f"/public/scale-check/jobs/{f['req']}/apply",
                          data={"first_name": "Big", "last_name": "File", "email": "big.file@example.com",
                                "consent_processing": "true"},
-                         files={"resume": ("big.txt", io.BytesIO(b"x" * (16 * 1024 * 1024)), "text/plain")})
+                         files={"resume": ("big.pdf", io.BytesIO(b"%PDF-1.4\n" + b"x" * (6 * 1024 * 1024)), "application/pdf")})
         f["oversize_status"] = big.status_code
         f["app_strong"] = _apply(api, "scale-check", f["req"], "strong")["application_id"]
         f["app_thin"] = _apply(api, "scale-check", f["req"], "thin")["application_id"]
@@ -392,6 +394,14 @@ def _walk(w: World) -> None:
         _drain()
         f["signup"] = {"first": r1.status_code, "same_receipt": r1.json() == r2.json(), "changed_body": r3.status_code,
                        "receipt": r1.json().get("receipt_id")}
+        inq = {"full_name": "Morgan Blake", "email": "morgan@northwind.test", "phone": "212 555 0142",
+               "message": "We need a contract SRE for six months."}
+        i1 = api.c.post("/api/v1/agencies/scale-check/inquiries", json=inq, headers={"Idempotency-Key": "check-inquiry-1"})
+        i2 = api.c.post("/api/v1/agencies/scale-check/inquiries", json=inq, headers={"Idempotency-Key": "check-inquiry-1"})
+        c1 = api.c.post("/api/v1/agencies/scale-check/candidates", headers={"Idempotency-Key": "check-cand-1"},
+                        data={"full_name": "Riley Chen", "email": "riley.chen@example.org", "consent_processing": "true"})
+        _drain()
+        f["inquiry"] = {"first": i1.status_code, "same_receipt": i1.json() == i2.json(), "candidate": c1.status_code}
     w.step("intake", intake)
 
 
@@ -517,6 +527,18 @@ def _scenario(w: World, res: AgentResult) -> str | None:
         res.add("one verification email", len(sent) == 1, f"{len(sent)} sent")
         if sent:
             res.outputs["verification email"] = sent[0]["body"]
+        inq = f.get("inquiry", {})
+        res.add("employer inquiry: one receipt on retry", inq.get("first") == 201 and inq.get("same_receipt"), json.dumps(inq))
+        res.add("candidate sign-up without a job or r\u00e9sum\u00e9 accepted", inq.get("candidate") == 201)
+        from recruitops.models import Inquiry, Task
+
+        with session_scope() as s:
+            n_inq = len(s.scalars(select(Inquiry.id).where(Inquiry.tenant_id == w.A)).all())
+            n_task = len(s.scalars(select(Task.id).where(Task.tenant_id == w.A, Task.kind.in_(["inquiry", "candidate"]))).all())
+        res.add("one record and one notification per request", n_inq == 1 and n_task == 2, f"{n_inq} inquiries, {n_task} tasks")
+        owner_mail = [m for m in getattr(providers.mail_for(w.A, get_settings()), "sent", []) if m["subject"].startswith("New ")]
+        res.add("notifications carry no personal details",
+                all("Morgan" not in m["body"] and "northwind" not in m["body"] and "Riley" not in m["body"] for m in owner_mail))
         return None
     if a == "sourcing":
         res.add("wrong file type refused", f.get("wrong_type_status") in (400, 413, 415, 422), str(f.get("wrong_type_status")))
@@ -524,9 +546,9 @@ def _scenario(w: World, res: AgentResult) -> str | None:
         res.add("applying twice keeps one application", f.get("duplicate_apply_same_application") is True)
         with session_scope() as s:
             docs = s.scalars(select(Document).where(Document.tenant_id == w.A)).all()
-            n_cands = len(s.scalars(select(Candidate.id).where(Candidate.tenant_id == w.A)).all())
+            emails = s.scalars(select(Candidate.email).where(Candidate.tenant_id == w.A)).all()
         res.add("every accepted r\u00e9sum\u00e9 parsed to text", bool(docs) and all(d.text_key for d in docs), f"{len(docs)} documents")
-        res.add("one candidate per person", n_cands == 2, f"{n_cands} candidates")
+        res.add("one candidate per person", len(emails) == len(set(emails)) and len(emails) >= 2, f"{len(emails)} candidates")
         return None
     if a == "qualification":
         res.add("criteria drafted but not approved until a person approves",

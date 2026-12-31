@@ -95,7 +95,7 @@ async def apply(slug: str, req_id: str, request: Request, first_name: str = Form
                 last_name: str = Form(min_length=1, max_length=120), email: str = Form(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
                 city: str | None = Form(default=None), region: str | None = Form(default=None),
                 consent_processing: bool = Form(...), consent_talent_pool: bool = Form(default=False),
-                human_only_review: bool = Form(default=False), resume: UploadFile = File(...),
+                human_only_review: bool = Form(default=False), resume: UploadFile | None = File(default=None),
                 s: Session = Depends(get_session)) -> dict:
     from recruitops.api import store_upload
 
@@ -123,7 +123,8 @@ async def apply(slug: str, req_id: str, request: Request, first_name: str = Form
     compliance.record_consent(s, c, "processing", True, "portal", f"candidate:{c.id}")
     if consent_talent_pool:
         compliance.record_consent(s, c, "talent_pool", True, "portal", f"candidate:{c.id}")
-    await store_upload(s, t.id, c, "resume", resume, f"candidate:{c.id}")
+    if resume is not None and resume.filename:  # a résumé is optional (PDF or Word, 5 MB)
+        await store_upload(s, t.id, c, "resume", resume, f"candidate:{c.id}")
     a = s.scalar(select(Application).where(Application.requisition_id == r.id, Application.candidate_id == c.id))
     if a is None:
         a = Application(tenant_id=t.id, requisition_id=r.id, candidate_id=c.id, stage="interested",
