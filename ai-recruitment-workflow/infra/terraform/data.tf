@@ -120,7 +120,7 @@ resource "random_password" "metrics" {
 }
 
 # Optional integrations (Teams alerts, Prometheus scrape token, Voyage embeddings, OpenTelemetry/Langfuse headers,
-# Lever and Bullhorn credentials keyed by employer id). Empty values leave the integration off.
+# Lever and Bullhorn credentials keyed by employer id, Twilio for text reminders). Empty values leave the integration off.
 resource "aws_secretsmanager_secret" "integrations" {
   #checkov:skip=CKV2_AWS_57:Holds third-party webhook and API keys rotated at each provider
   name                    = "${local.name}/integrations"
@@ -137,6 +137,9 @@ resource "aws_secretsmanager_secret_version" "integrations" {
     RECRUITOPS_OTEL_EXPORTER_HEADERS = ""
     RECRUITOPS_LEVER_CREDENTIALS     = "{}"
     RECRUITOPS_BULLHORN_CREDENTIALS  = "{}"
+    RECRUITOPS_TWILIO_ACCOUNT_SID    = ""
+    RECRUITOPS_TWILIO_AUTH_TOKEN     = ""
+    RECRUITOPS_TWILIO_FROM_NUMBER    = ""
   })
   lifecycle {
     ignore_changes = [secret_string]

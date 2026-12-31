@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from recruitops.config import Settings, get_settings
-from recruitops.db import get_session
+from recruitops.db import bind_tenant, get_session
 from recruitops.models import Candidate, EmployerContact, Membership, PortalToken, utcnow
 
 ROLES = ["viewer", "coordinator", "recruiter", "lead", "owner"]
@@ -166,6 +166,7 @@ def member(minimum: str):
     def dep(tenant_id: str, principal: Principal = Depends(current_principal),
             s: Session = Depends(get_session)) -> Principal:
         check_role(s, tenant_id, principal, minimum)
+        bind_tenant(s, tenant_id)  # from here the database hides every other agency's rows
         m = membership(s, tenant_id, principal)
         if m is not None and (m.last_seen_at is None or m.last_seen_at < utcnow() - timedelta(minutes=15)):
             m.last_seen_at = utcnow()  # for access reviews (who still uses their access)
@@ -177,6 +178,7 @@ def member(minimum: str):
 def compliance_officer(tenant_id: str, principal: Principal = Depends(current_principal),
                        s: Session = Depends(get_session)) -> Principal:
     check_role(s, tenant_id, principal, "viewer")
+    bind_tenant(s, tenant_id)
     m = membership(s, tenant_id, principal)
     if not (principal.platform_admin or (m and m.compliance_officer)):
         raise HTTPException(403, "only compliance officers can see demographic data")
@@ -228,6 +230,7 @@ def portal_subject(request: Request, s: Session = Depends(get_session)) -> Porta
     if row is None or row.revoked or row.expires_at < utcnow():
         raise HTTPException(401, "this link has expired; ask your recruiter for a new one")
     row.last_used_at = utcnow()
+    bind_tenant(s, row.tenant_id)
     subject = PortalSubject(row.tenant_id, row.subject_type)
     if row.subject_type == "candidate":
         subject.candidate = s.get(Candidate, row.subject_id)

@@ -14,4 +14,5 @@ from recruitops.agents import (  # noqa: F401
     lifecycle,
     packages,
     qualification,
+    reminders,
 )

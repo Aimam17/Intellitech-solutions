@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     stripe_api_key: str | None = None
     stripe_webhook_secret: str | None = None
     verification_provider: str = "fake"  # fake | manual
+    # Opt-in interview reminders by text. "off" (default) hides the opt-in; "fake" records texts in memory (local
+    # runs, tests); "twilio" needs the three secrets below.
+    sms_provider: str = "off"  # off | fake | twilio
+    twilio_account_sid: str | None = None
+    twilio_auth_token: str | None = None
+    twilio_from_number: str | None = None
+    sms_reminder_hours: int = 24  # how long before an interview the reminder goes out
     job_board_fetch: str = "fake"  # fake | live (public Greenhouse/Lever job-board APIs)
 
     # Lever and Bullhorn credentials arrive as JSON secrets keyed by employer id (RECRUITOPS_LEVER_CREDENTIALS,

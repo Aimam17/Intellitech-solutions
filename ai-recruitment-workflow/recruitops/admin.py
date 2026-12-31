@@ -98,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
     so.add_argument("--agent", action="append", required=True)
     so.add_argument("--by", required=True, help="the founder signing off")
     so.add_argument("--notes", default="")
+    dm = sub.add_parser("seed-demo", help="create a demo agency full of invented data that never contacts anyone")
+    dm.add_argument("--slug", default="demo")
+    dm.add_argument("--name", default="Demo Talent Partners")
+    dm.add_argument("--owner", required=True, help="the email that signs in to the demo as its owner")
     p = sub.add_parser("openapi", help="print the API contract (CI compares it with api-contract.json)")
     p.add_argument("--full", action="store_true", help="the whole OpenAPI document instead of the contract summary")
     args = ap.parse_args(argv)
@@ -116,6 +120,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"not signed off: {e}")
             return 1
         print(f"added to {agentcheck.LOG}; commit it in a pull request")
+        return 0
+    if args.cmd == "seed-demo":
+        from recruitops import demo_agency
+
+        try:
+            summary = demo_agency.seed(args.name, args.slug, args.owner)
+        except ValueError as e:
+            print(f"not seeded: {e}")
+            return 1
+        for k, v in summary.items():
+            print(f"{k}: {v}")
         return 0
     if args.cmd == "openapi":
         import json

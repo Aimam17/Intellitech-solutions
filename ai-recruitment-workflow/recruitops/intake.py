@@ -33,7 +33,7 @@ from recruitops import audit, candidates, compliance, plans
 from recruitops import queue as q
 from recruitops.auth import PortalSubject, Principal, candidate_portal, employer_portal, member
 from recruitops.config import get_settings
-from recruitops.db import get_session
+from recruitops.db import bind_tenant, get_session
 from recruitops.models import (
     Candidate,
     Document,
@@ -58,6 +58,7 @@ def _agency(s: Session, slug: str) -> Tenant:
     t = s.scalar(select(Tenant).where(Tenant.slug == slug))
     if t is None or t.subscription_status not in ("active", "trialing"):
         raise HTTPException(404, "agency not found")
+    bind_tenant(s, t.id)
     return t
 
 

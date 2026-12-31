@@ -267,9 +267,13 @@ def test_placeholder_secrets_block_production():
     ok = Settings(environment="production", database_url="postgresql+psycopg://u:p@h/d", auth_mode="alb", alb_arn=ARN,
                   portal_secret="x" * 40, public_base_url="https://app.example.test", mail_provider="google",
                   calendar_provider="google", llm_provider="claude", anthropic_api_key="set-me", billing_provider="fake",
-                  malware_scanner="guardduty", document_store="s3", s3_bucket="b", s3_kms_key_id="k", platform_admins="a@b.test")
+                  malware_scanner="guardduty", document_store="s3", s3_bucket="b", s3_kms_key_id="k", platform_admins="a@b.test",
+                  sms_provider="off")
     assert checks.problems(ok) == ["still placeholders (put the real values in Secrets Manager): RECRUITOPS_ANTHROPIC_API_KEY"]
-    assert checks.problems(ok.model_copy(update={"anthropic_api_key": "sk-real"})) == []
+    real = ok.model_copy(update={"anthropic_api_key": "sk-real"})
+    assert checks.problems(real) == []
+    assert any("SMS_PROVIDER" in p for p in checks.problems(real.model_copy(update={"sms_provider": "fake"})))
+    assert any("Twilio needs" in p for p in checks.problems(real.model_copy(update={"sms_provider": "twilio"})))
 
 
 def test_scheduler_due_jobs():

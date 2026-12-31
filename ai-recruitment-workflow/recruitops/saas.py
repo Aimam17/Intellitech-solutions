@@ -96,6 +96,8 @@ def require_test_data(t: Tenant, *emails: str | None) -> None:
 
 def refresh_sandbox(t: Tenant) -> None:
     """Live data unlocks once the agency pays (status active) and has completed onboarding."""
+    if (t.settings or {}).get("demo"):
+        return  # a demo agency holds invented people only, for good
     if t.sandbox and t.subscription_status == "active" and t.onboarded_at is not None:
         t.sandbox = False
 

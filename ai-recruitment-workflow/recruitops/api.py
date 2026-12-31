@@ -1346,6 +1346,10 @@ from recruitops import briefs  # noqa: E402
 app.include_router(briefs.staff)
 app.include_router(briefs.candidate)
 app.include_router(briefs.client)
+from recruitops import sms  # noqa: E402
+
+app.include_router(sms.portal)
+app.include_router(sms.webhooks)
 app.include_router(api_ext.router, dependencies=[Depends(current_principal)])
 app.include_router(api_ext.platform)
 app.include_router(api_ext.ops)

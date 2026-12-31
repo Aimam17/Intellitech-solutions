@@ -283,6 +283,21 @@ resource "aws_lb_listener_rule" "public_api" {
   }
 }
 
+# Replies to interview text reminders (STOP), signed by Twilio (X-Twilio-Signature, checked by the app).
+resource "aws_lb_listener_rule" "sms_webhook" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 12
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
+  condition {
+    path_pattern {
+      values = ["/webhooks/sms/*"]
+    }
+  }
+}
+
 # Prometheus metrics are scraped inside the task (ADOT sidecar on localhost); never served publicly.
 resource "aws_lb_listener_rule" "metrics_closed" {
   listener_arn = aws_lb_listener.https.arn
@@ -632,6 +647,7 @@ locals {
     RECRUITOPS_MAIL_PROVIDER          = "google"
     RECRUITOPS_CALENDAR_PROVIDER      = "google"
     RECRUITOPS_BILLING_PROVIDER       = "stripe"
+    RECRUITOPS_SMS_PROVIDER           = var.sms_provider
     RECRUITOPS_ATS_PROVIDER           = "live"
     RECRUITOPS_JOB_BOARD_FETCH        = "live"
     RECRUITOPS_DOCUMENT_STORE         = "s3"
@@ -652,7 +668,8 @@ locals {
   # Optional integrations live in their own secret, so adding them never breaks an existing environment's secret.
   integration_keys = [
     "RECRUITOPS_TEAMS_WEBHOOK_URL", "RECRUITOPS_METRICS_TOKEN", "RECRUITOPS_VOYAGE_API_KEY", "RECRUITOPS_OTEL_EXPORTER_HEADERS",
-    "RECRUITOPS_LEVER_CREDENTIALS", "RECRUITOPS_BULLHORN_CREDENTIALS",
+    "RECRUITOPS_LEVER_CREDENTIALS", "RECRUITOPS_BULLHORN_CREDENTIALS", "RECRUITOPS_TWILIO_ACCOUNT_SID",
+    "RECRUITOPS_TWILIO_AUTH_TOKEN", "RECRUITOPS_TWILIO_FROM_NUMBER",
   ]
   secrets = concat(
     [for k in local.secret_keys : { name = k, valueFrom = "${aws_secretsmanager_secret.app.arn}:${k}::" }],

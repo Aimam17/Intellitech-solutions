@@ -102,7 +102,7 @@ class _Capture(logging.Handler):
 def _prepare_env(workdir: Path, live: bool, max_usd: float, database_url: str | None) -> None:
     env = {"DATABASE_URL": database_url or f"sqlite:///{workdir}/agent-check.db",
            "DOCUMENT_STORE_PATH": str(workdir / "docs"), "FAKE_STATE_DIR": str(workdir / "fake"),
-           "MAIL_PROVIDER": "fake", "CALENDAR_PROVIDER": "fake", "BILLING_PROVIDER": "fake",
+           "MAIL_PROVIDER": "fake", "CALENDAR_PROVIDER": "fake", "BILLING_PROVIDER": "fake", "SMS_PROVIDER": "fake",
            "PLATFORM_ADMINS": ADMIN, "AUTH_MODE": "dev", "ENVIRONMENT": "development",
            "JOB_BACKOFF_BASE_SECONDS": "0", "RATE_LIMIT_PER_MINUTE": "100000",
            "LLM_MONTHLY_BUDGET_USD": str(max_usd), "LLM_BUDGET_CEILING_USD": str(max_usd)}
