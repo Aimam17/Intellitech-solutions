@@ -1,0 +1,36 @@
+name: required-checks
+
+# The one check branch protection requires. Each project's CI runs only when its folder changes, so requiring
+# those checks directly would block every other project's pull requests. This job waits for whatever workflows
+# ran for the pull request's commit and passes only if all of them passed (or there were none).
+
+on:
+  pull_request:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  all-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Wait for every other workflow on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          SELF: ${{ github.run_id }}
+        run: |
+          sleep 45  # let the other workflows register
+          for i in $(seq 1 230); do
+            runs=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+              --jq "[.workflow_runs[] | select(.id != $SELF and .event == \"pull_request\")]")
+            failed=$(echo "$runs" | jq -r '[.[] | select(.status == "completed" and ((.conclusion // "") | IN("success","skipped","neutral") | not)) | .name] | unique | join(", ")')
+            pending=$(echo "$runs" | jq '[.[] | select(.status != "completed")] | length')
+            if [ -n "$failed" ]; then echo "failed: $failed"; exit 1; fi
+            if [ "$pending" = "0" ]; then echo "passed: $(echo "$runs" | jq -r '[.[].name] | unique | join(", ")')"; exit 0; fi
+            sleep 30
+          done
+          echo "timed out waiting for other workflows"; exit 1
