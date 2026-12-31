@@ -7,6 +7,13 @@
         "200"
       ]
     },
+    "DELETE /portal/api/candidate/text-reminders": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
     "DELETE /tenants/{tenant_id}/expenses/{expense_id}": {
       "body": [],
       "parameters": [
@@ -142,6 +149,13 @@
       ]
     },
     "GET /portal/api/candidate/resume": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/candidate/text-reminders": {
       "body": [],
       "parameters": [],
       "responses": [
@@ -1956,6 +1970,16 @@
         "422"
       ]
     },
+    "PUT /portal/api/candidate/text-reminders": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "PUT /tenants/{tenant_id}/agents/{agent}": {
       "body": [
         "application/json"
@@ -3021,6 +3045,16 @@
         "fee_percent",
         "guarantee_days",
         "payment_terms_days"
+      ]
+    },
+    "TextRemindersIn": {
+      "fields": {
+        "agree": "boolean",
+        "phone": "string"
+      },
+      "required": [
+        "agree",
+        "phone"
       ]
     },
     "TimesheetIn": {

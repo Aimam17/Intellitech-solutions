@@ -14,6 +14,8 @@ from recruitops.worker import run_until_idle
 
 # CI also runs the suite against PostgreSQL: set RECRUITOPS_TEST_DATABASE_URL.
 PG_URL = os.environ.get("RECRUITOPS_TEST_DATABASE_URL")
+# Optional: a superuser URL for resetting the schema, so PG_URL can be an ordinary role that row security applies to.
+PG_ADMIN_URL = os.environ.get("RECRUITOPS_TEST_DATABASE_ADMIN_URL")
 ADMIN, OWNER, RECRUITER, LEAD, COORD = ("admin@platform.test", "owner@agency.test", "recruiter@agency.test",
                                         "lead@agency.test", "coord@agency.test")
 
@@ -33,19 +35,31 @@ DESCRIPTION = ("Senior Platform Engineer. Required: Terraform for infrastructure
 def env(tmp_path, monkeypatch):
     db_url = PG_URL or f"sqlite:///{tmp_path}/test.db"
     for k, v in {"DATABASE_URL": db_url, "DOCUMENT_STORE_PATH": str(tmp_path / "docs"), "LLM_PROVIDER": "fake",
-                 "MAIL_PROVIDER": "fake", "CALENDAR_PROVIDER": "fake", "JOB_BACKOFF_BASE_SECONDS": "0",
+                 "MAIL_PROVIDER": "fake", "CALENDAR_PROVIDER": "fake", "SMS_PROVIDER": "fake", "JOB_BACKOFF_BASE_SECONDS": "0",
                  "FAKE_STATE_DIR": str(tmp_path / "fake"), "PLATFORM_ADMINS": ADMIN, "AUTH_MODE": "dev",
                  "ENVIRONMENT": "development", "RATE_LIMIT_PER_MINUTE": "100000"}.items():
         monkeypatch.setenv(f"RECRUITOPS_{k}", v)
     get_settings.cache_clear()
     providers.reset_fakes()
     if PG_URL:
-        from recruitops.db import Base, get_engine
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import make_url
 
-        engine = get_engine(PG_URL)
-        with engine.begin() as c:
+        from recruitops.db import Base, apply_rls, get_engine
+
+        # Reset as an admin (pgvector needs one), then build and run as the app role. When the app role is an
+        # ordinary role, row-level security applies to every test, as it does in production.
+        admin = create_engine(PG_ADMIN_URL or PG_URL)
+        app_user = make_url(PG_URL).username
+        with admin.begin() as c:
             c.exec_driver_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION IF NOT EXISTS vector")
+            if PG_ADMIN_URL:
+                c.exec_driver_sql(f'ALTER SCHEMA public OWNER TO "{app_user}"')
+        admin.dispose()
+        engine = get_engine(PG_URL)
         Base.metadata.create_all(engine)
+        with engine.begin() as c:
+            apply_rls(c)
     else:
         init_db(db_url)
     yield

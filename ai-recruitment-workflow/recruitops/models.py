@@ -567,6 +567,7 @@ class Candidate(Base):
     last_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(320))
     phone: Mapped[str | None] = mapped_column(String(40))
+    sms_phone: Mapped[str | None] = mapped_column(String(20), index=True)  # +1…, set only with sms_reminders consent
     city: Mapped[str | None] = mapped_column(String(120))
     region: Mapped[str | None] = mapped_column(String(80))  # state/province; ZIP codes are not collected
     country: Mapped[str | None] = mapped_column(String(2))

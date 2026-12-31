@@ -22,7 +22,7 @@ from recruitops import (
 from recruitops import queue as q
 from recruitops.agents.base import REGISTRY, AgentContext, NotAuthorized, PackageBlocked
 from recruitops.config import get_settings
-from recruitops.db import init_db, session_scope
+from recruitops.db import bind_tenant, init_db, session_scope
 from recruitops.models import Job, JobStatus, Tenant
 
 log = logging.getLogger("recruitops.worker")
@@ -50,6 +50,7 @@ def run_one(tenant_id: str | None = None) -> str | None:
     alert = None
     with session_scope() as session, telemetry.span(f"job.{job_type_of(session, job_id)}") as sp:
         job = session.get(Job, job_id)
+        bind_tenant(session, job.tenant_id)  # the database refuses any other agency's rows during this job
         spec = REGISTRY.get(job.type)
         savepoint = session.begin_nested()  # handler writes commit or roll back as one unit
         try:

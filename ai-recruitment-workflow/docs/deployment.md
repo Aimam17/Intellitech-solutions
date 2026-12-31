@@ -61,7 +61,9 @@ Secrets Manager (app secret) ─▶ ECS secrets      CloudWatch logs + alarms �
 **Integrations secret** (`terraform output integrations_secret_arn`): `RECRUITOPS_TEAMS_WEBHOOK_URL` (a Teams
 Workflows webhook for operator alerts), `RECRUITOPS_METRICS_TOKEN` (generated), `RECRUITOPS_VOYAGE_API_KEY`,
 `RECRUITOPS_OTEL_EXPORTER_HEADERS`, `RECRUITOPS_LEVER_CREDENTIALS` (`{"<employer id>": {"api_key": "…", "perform_as": "<user id>"}}`)
-and `RECRUITOPS_BULLHORN_CREDENTIALS` (`{"<employer id>": {"client_id": "…", "client_secret": "…", "refresh_token": "…"}}`).
+and `RECRUITOPS_BULLHORN_CREDENTIALS` (`{"<employer id>": {"client_id": "…", "client_secret": "…", "refresh_token": "…"}}`),
+and `RECRUITOPS_TWILIO_ACCOUNT_SID`, `RECRUITOPS_TWILIO_AUTH_TOKEN`, `RECRUITOPS_TWILIO_FROM_NUMBER` for opt-in
+interview text reminders (with `sms_provider = "twilio"`; see [text-reminders.md](text-reminders.md)).
 Empty values leave an integration off. Stripe prices for add-ons and CareerAI go in `RECRUITOPS_STRIPE_PRICES`
 (`govtalent_team`, `govtalent_program`, `govtalent_enterprise`, `careerai_basic`, `careerai_plus`, `careerai_pro`).
 
@@ -70,6 +72,15 @@ Empty values leave an integration off. Stripe prices for add-ons and CareerAI go
 * The migration runs `CREATE EXTENSION IF NOT EXISTS vector`. RDS PostgreSQL 16 supports pgvector, and the migration runs as the master user.
 * Existing employers keep their recorded fee and terms, with agreement status `none`. Have a lead propose each active employer's terms (Dashboard → Employers → Propose terms) and the owner approve them **before** the next submission or placement; both are refused until then.
 * Placements now need the candidate's acceptance of the offer, recorded in the portal or by a recruiter with evidence (`POST /submissions/{id}/candidate-decision`).
+
+**Upgrading an existing environment** (migrations `0008` and `0009`):
+
+* Add the three `RECRUITOPS_TWILIO_*` keys to the integrations secret **before** deploying, with empty values if you
+  are not using text reminders. ECS refuses to start a task whose secret is missing a listed key.
+* Migration `0008` turns on row-level security ([data-separation.md](data-separation.md)). After the release, run
+  `recruitops-admin launch-check --agency <slug>`: its `tenant_isolation` gate must pass. If it says the role skips
+  row-level security, connect the app as an ordinary role.
+* Migration `0009` adds the candidate's text-reminder number. Text reminders stay off until `sms_provider` is set.
 
 ## Releases
 

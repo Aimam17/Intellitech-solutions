@@ -56,6 +56,9 @@ CONSENT_TEXTS = {
                      "with the issuing bodies or employers."),
     "background_check": ("2026-12-v1", "Standalone FCRA disclosure: a consumer report may be obtained for employment "
                          "purposes. I authorize {agency} to obtain it."),
+    "sms_reminders": ("2026-12-v1", "Text me interview reminders from {agency} at the number I entered. Up to one "
+                      "message per scheduled interview; message and data rates may apply. Reply STOP to stop or HELP "
+                      "for help. Agreeing is not a condition of any application."),
     "submission": ("2026-12-v1", "I approve {agency} presenting my application to {employer} for the role {role}."),
     "proposal_naming": ("2026-12-v1", "I agree to be named in {agency}'s proposal {bid} for the labor category {lcat}."),
 }

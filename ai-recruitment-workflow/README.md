@@ -23,7 +23,10 @@ sign-up, the free trial and `recruitops-admin agent-check`, the harness that pro
 profile, résumé upload and builder, client onboarding, role requests).
 [docs/contract-recruiting.md](docs/contract-recruiting.md) covers contracts, timesheets, invoices, margin and the cash
 reserve rule; [docs/briefs-and-inbox.md](docs/briefs-and-inbox.md) the sales inbox, versioned candidate briefs, client
-access per search, the client assistant, ATS sync and GovTalent screening. See [docs/architecture.md](docs/architecture.md) for how the overview's
+access per search, the client assistant, ATS sync and GovTalent screening.
+[docs/data-separation.md](docs/data-separation.md) explains how agencies' data is kept apart in the code and by
+PostgreSQL row-level security; [docs/demo-agency.md](docs/demo-agency.md) the `seed-demo` command; and
+[docs/text-reminders.md](docs/text-reminders.md) opt-in interview reminders by text. See [docs/architecture.md](docs/architecture.md) for how the overview's
 stack maps to this build.
 
 | Agent | What it does here | Who decides |

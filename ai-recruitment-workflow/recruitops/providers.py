@@ -15,6 +15,7 @@ from recruitops.integrations.embeddings import Embeddings, FakeEmbeddings, Voyag
 from recruitops.integrations.jobboards import FakeJobBoards, JobBoards, LiveJobBoards
 from recruitops.integrations.llm import LLM, ClaudeLLM, FakeLLM, UsageHook
 from recruitops.integrations.mail import FakeMailProvider, MailProvider
+from recruitops.integrations.sms import FakeSMS, SMSProvider, TwilioSMS
 from recruitops.integrations.verification import FakeVerification, ManualVerification, VerificationProvider
 from recruitops.storage import DocumentStore, LocalDocumentStore
 
@@ -41,8 +42,28 @@ def _token_file(settings: Settings, tenant_id: str) -> str:
     return settings.google_token_file.replace("{tenant}", tenant_id)
 
 
+_demo: dict[str, bool] = {}
+
+
+def is_demo(tenant_id: str | None) -> bool:
+    """A demo agency (``recruitops-admin seed-demo`` (recruitops.demo_agency)) always gets fake mail, calendar and text providers."""
+    if not tenant_id:
+        return False
+    if tenant_id not in _demo:
+        from recruitops.db import session_scope
+        from recruitops.models import Tenant
+
+        with session_scope() as s:
+            t = s.get(Tenant, tenant_id)
+            flag = bool(t and (t.settings or {}).get("demo"))
+        if not flag:
+            return False  # not cached: an agency can be marked demo after its first lookup, never unmarked
+        _demo[tenant_id] = True
+    return _demo[tenant_id]
+
+
 def mail_for(tenant_id: str, settings: Settings) -> MailProvider:
-    if settings.mail_provider == "google":
+    if settings.mail_provider == "google" and not is_demo(tenant_id):
         from recruitops.integrations.mail import GmailProvider
 
         return GmailProvider(None, _token_file(settings, tenant_id))
@@ -53,7 +74,7 @@ def mail_for(tenant_id: str, settings: Settings) -> MailProvider:
 
 
 def calendar_for(tenant_id: str, settings: Settings) -> CalendarProvider:
-    if settings.calendar_provider == "google":
+    if settings.calendar_provider == "google" and not is_demo(tenant_id):
         from recruitops.integrations.calendar import GoogleCalendarProvider
 
         return GoogleCalendarProvider(_token_file(settings, tenant_id))
@@ -61,6 +82,17 @@ def calendar_for(tenant_id: str, settings: Settings) -> CalendarProvider:
         path = f"{settings.fake_state_dir}/calendar_{tenant_id}.json" if settings.fake_state_dir else None
         _fake_calendar[tenant_id] = FakeCalendarProvider(path)
     return _fake_calendar[tenant_id]
+
+
+def sms_for(tenant_id: str, settings: Settings) -> SMSProvider | None:
+    """None when text reminders are off. Demo agencies always get the stand-in."""
+    if settings.sms_provider == "off":
+        return None
+    if settings.sms_provider == "twilio" and not is_demo(tenant_id):
+        if not (settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_from_number):
+            return None
+        return TwilioSMS(settings.twilio_account_sid, settings.twilio_auth_token, settings.twilio_from_number)
+    return FakeSMS()
 
 
 def llm_for(settings: Settings, on_usage: UsageHook | None = None) -> LLM:
@@ -146,6 +178,8 @@ def reset_fakes() -> None:
     global _fake_billing
     _fake_mail.clear()
     _fake_calendar.clear()
+    _demo.clear()
+    FakeSMS.sent = []
     _fake_billing = FakeBilling()
     FakeGreenhouse.submitted = []
     FakeATS.submitted = []

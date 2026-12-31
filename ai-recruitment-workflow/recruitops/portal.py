@@ -16,7 +16,7 @@ from recruitops import audit, compliance, pipeline, plans
 from recruitops import queue as q
 from recruitops.auth import PortalSubject, candidate_portal, employer_portal
 from recruitops.config import get_settings
-from recruitops.db import get_session
+from recruitops.db import bind_tenant, get_session
 from recruitops.models import (
     Application,
     Approval,
@@ -79,6 +79,7 @@ def public_jobs(slug: str, s: Session = Depends(get_session)) -> dict:
     t = s.scalar(select(Tenant).where(Tenant.slug == slug))
     if t is None:
         raise HTTPException(404, "not found")
+    bind_tenant(s, t.id)
     reqs = s.scalars(select(Requisition).where(Requisition.tenant_id == t.id, Requisition.status == "open"))
     return {"agency": _agency(s, t.id),
             "ai_use": "We use software that looks for evidence of each role's published requirements in your documents "
@@ -100,8 +101,11 @@ async def apply(slug: str, req_id: str, request: Request, first_name: str = Form
     from recruitops.api import store_upload
 
     t = s.scalar(select(Tenant).where(Tenant.slug == slug))
+    if t is None:
+        raise HTTPException(404, "job not found")
+    bind_tenant(s, t.id)
     r = s.get(Requisition, req_id)
-    if t is None or r is None or r.tenant_id != t.id or r.status != "open":
+    if r is None or r.tenant_id != t.id or r.status != "open":
         raise HTTPException(404, "job not found")
     if not consent_processing:
         raise HTTPException(422, "we need your agreement to process your application")

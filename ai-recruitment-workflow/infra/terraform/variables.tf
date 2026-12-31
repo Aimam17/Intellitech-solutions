@@ -205,3 +205,13 @@ variable "create_github_oidc_provider" {
   type        = bool
   default     = false
 }
+
+variable "sms_provider" {
+  description = "Opt-in interview text reminders: off, or twilio (put the RECRUITOPS_TWILIO_* keys in the integrations secret)"
+  type        = string
+  default     = "off"
+  validation {
+    condition     = contains(["off", "twilio"], var.sms_provider)
+    error_message = "sms_provider is off or twilio."
+  }
+}

@@ -92,9 +92,17 @@ jobs:
           recruitops-migrate downgrade base
           recruitops-migrate upgrade
           recruitops-migrate current
-      - name: Test suite on PostgreSQL (SKIP LOCKED, leases, enums)
+      - name: Create an ordinary app role (superusers skip row-level security)
         env:
-          RECRUITOPS_TEST_DATABASE_URL: postgresql+psycopg://ro:ci-only@localhost:5432/ro
+          PGPASSWORD: ci-only
+        run: |
+          psql -h localhost -U ro -d ro -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE app LOGIN PASSWORD 'ci-only' NOSUPERUSER NOBYPASSRLS" \
+            -c "GRANT ALL ON DATABASE ro TO app"
+      - name: Test suite on PostgreSQL as the app role (SKIP LOCKED, leases, enums, row-level security)
+        env:
+          RECRUITOPS_TEST_DATABASE_URL: postgresql+psycopg://app:ci-only@localhost:5432/ro
+          RECRUITOPS_TEST_DATABASE_ADMIN_URL: postgresql+psycopg://ro:ci-only@localhost:5432/ro
         run: pytest -q
 
   shell-and-config:

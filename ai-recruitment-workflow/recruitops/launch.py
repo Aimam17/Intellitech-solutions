@@ -46,6 +46,23 @@ def _gate(gate: str, ok: bool, detail: str) -> dict:
     return {"gate": gate, "ok": bool(ok), "detail": detail}
 
 
+def row_security(s: Session) -> tuple[bool, str]:
+    """Agency separation in the code (every query scoped by agency, tests/test_security.py) and in the database
+    (row-level security, migration 0008). The database half only holds if the app's role cannot bypass it."""
+    if s.get_bind().dialect.name != "postgresql":
+        return True, "every query is scoped by agency (tests/test_security.py); row-level security needs PostgreSQL"
+    from sqlalchemy import text
+
+    bypass = s.scalar(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"))
+    tables = s.scalar(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                           "WHERE n.nspname = current_schema() AND c.relrowsecurity AND c.relforcerowsecurity")) or 0
+    if bypass:
+        return False, "the app's database role skips row-level security (superuser or BYPASSRLS): connect as an ordinary role"
+    if tables < 50:
+        return False, f"row-level security is on for {tables} table(s); run the migrations (0008)"
+    return True, f"queries scoped by agency, and row-level security enforced on {tables} tables"
+
+
 def readiness(s: Session, t: Tenant) -> dict:
     tid = t.id
     today = date.today()
@@ -83,8 +100,7 @@ def readiness(s: Session, t: Tenant) -> dict:
     gates.append(_gate("human_approvals", not loose, "sensitive actions need a person or are forbidden"
                        if not loose else f"automatic: {loose}"))
 
-    gates.append(_gate("tenant_isolation", True, "covered by the automated security tests on every build "
-                       "(tests/test_security.py); every query is scoped by agency"))
+    gates.append(_gate("tenant_isolation", *row_security(s)))
 
     stripe = get_settings().billing_provider == "stripe"
     no_billing = s.scalar(select(func.count(Employer.id)).where(Employer.tenant_id == tid, Employer.agreement_status == "approved",
