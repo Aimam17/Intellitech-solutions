@@ -8,9 +8,10 @@ in CI. "Optional" means it is in the code and the Terraform, but switched off un
 
 `recruitops/workforce.py` defines the master orchestrator and fourteen workers. Every job in the queue belongs to
 exactly one of them, so controls, budgets, metrics and the command center all use the same names. The agency's
-package decides which agents run ([saas-packages.md](saas-packages.md)). The table lists the agents with code
-today; Intake also handles agency sign-up verification, and Candidate brief, Contracts and finance, ATS sync, Client
-assistant and GovTalent gain their jobs in later phases of the build plan.
+package decides which agents run ([saas-packages.md](saas-packages.md)). The table lists the original nine;
+the six added with the packages are Intake (`intake.notify`, `intake.agency_verification`), Candidate brief
+(`brief.draft`), Contracts and finance (`contracts.invoice`, `contracts.reserve_check`), ATS sync (`ats.reconcile`),
+Client assistant (`assistant.answer`) and GovTalent (`govcon.screen_pool`).
 
 | Agent | Jobs it owns | Who decides |
 |---|---|---|

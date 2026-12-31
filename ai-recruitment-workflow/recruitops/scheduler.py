@@ -43,6 +43,7 @@ def due_jobs(now_local: datetime, last_poll: datetime | None, settings: Settings
     daily = [("01:00", "orchestrator.plan_sweep", "orchestrator", "plan-sweep", False),
              ("08:00", "careerai.trial_sweep", "communication", "career-trials", False),
              ("06:00", "contracts.reserve_check", "contracts", "reserve-check", False),
+             ("05:00", "ats.reconcile", "ats", "ats-reconcile", False),
              ("07:00", "discovery.scan", "discovery", "discovery-scan", True),
              (settings.daily_report_at, "monitoring.daily", "monitoring", "daily-report", True),
              ("02:00", "compliance.retention_sweep", "monitoring", "retention-sweep", False),

@@ -373,6 +373,99 @@ def _walk(w: World) -> None:
         f["leads"] = api("GET", f"/tenants/{A}/leads", RECRUITER)
     w.step("discovery", discovery)
 
+    def briefs():
+        app = f["app_strong"]
+        api("POST", f"/tenants/{A}/applications/{app}/briefs", RECRUITER)
+        _drain()
+        b = api("GET", f"/tenants/{A}/applications/{app}/briefs", RECRUITER)[-1]
+        f["brief_draft"] = b
+        api("POST", f"/tenants/{A}/briefs/{b['id']}/send-to-candidate", RECRUITER)
+        _drain()
+        api("POST", f"/portal/api/candidate/briefs/{b['id']}/review", token=f["cand_token"],
+            json={"corrections": [{"section": "account", "text": "The 40 accounts were across two AWS Organizations."}]})
+        f["approve_corrected"] = api.c.post(f"/tenants/{A}/briefs/{b['id']}/approve", headers={"X-User-Email": LEAD}).status_code
+        f["stale_edit"] = api.c.patch(f"/tenants/{A}/briefs/{b['id']}", json={"headline": "x"},
+                                      headers={"X-User-Email": RECRUITER, "If-Match": '"0"'}).status_code
+        b2 = api("PATCH", f"/tenants/{A}/briefs/{b['id']}", RECRUITER, headers={"If-Match": f'"{b["version"]}"'},
+                 json={"account": [*b["account"], {"text": "Terraform across 40 accounts in two AWS Organizations.",
+                                                   "source": "candidate correction"}]})
+        api("POST", f"/tenants/{A}/briefs/{b2['id']}/send-to-candidate", RECRUITER)
+        api("POST", f"/portal/api/candidate/briefs/{b2['id']}/review", token=f["cand_token"], json={"confirm": True})
+        api("POST", f"/tenants/{A}/briefs/{b2['id']}/approve", LEAD)
+        f["brief_approved"] = b2
+        emp = _portal_token(A, "employer_contact", f["contact"])
+        f["client_before_grant"] = len(api("GET", "/portal/api/employer/briefs", token=emp))
+        grant = api("POST", f"/tenants/{A}/requisitions/{f['req']}/grants", LEAD, json={"contact_id": f["contact"], "days": 14})
+        f["client_with_grant"] = api("GET", "/portal/api/employer/briefs", token=emp)
+        other_emp = api("POST", f"/tenants/{A}/employers", RECRUITER, json={"name": "Northwind Health", "status": "active"})["id"]
+        other = api("POST", f"/tenants/{A}/employers/{other_emp}/contacts", RECRUITER,
+                    json={"name": "Sam Ortiz", "email": "sam@northwind.test"})["id"]
+        f["other_client_status"] = api.c.get(f"/portal/api/employer/briefs/{b2['id']}",
+                                             headers={"X-Portal-Token": _portal_token(A, "employer_contact", other)}).status_code
+        f["emp_token"], f["grant"] = emp, grant["id"]
+    w.step("briefs", briefs)
+
+    def assistant():
+        emp = f["emp_token"]
+        j1 = api("POST", "/portal/api/employer/assistant", token=emp,
+                 json={"requisition_id": f["req"], "question": "What Terraform experience does the candidate have?"})
+        j2 = api("POST", "/portal/api/employer/assistant", token=emp,
+                 json={"requisition_id": f["req"], "question": "What is their date of birth?"})
+        _drain()
+        f["assistant_yes"] = api("GET", f"/portal/api/employer/assistant/{j1['job_id']}", token=emp)
+        f["assistant_no"] = api("GET", f"/portal/api/employer/assistant/{j2['job_id']}", token=emp)
+        api("DELETE", f"/tenants/{A}/grants/{f['grant']}", LEAD)
+        f["after_revoke"] = api.c.get(f"/portal/api/employer/briefs/{f['brief_approved']['id']}",
+                                      headers={"X-Portal-Token": emp}).status_code
+    w.step("client assistant", assistant)
+
+    def ats():
+        from recruitops import queue as q
+        from recruitops.integrations.ats import FakeGreenhouse
+        from recruitops.models import Employer, Submission
+
+        with session_scope() as s:
+            sub = s.scalar(select(Submission).where(Submission.tenant_id == A))
+            s.get(Employer, sub.employer_id).ats = "greenhouse"
+            sub.channel, sub.external_ids = "greenhouse", {"candidate_id": 1000, "application_id": 5000}
+            app_stage = s.get(Application, sub.application_id).stage
+            FakeGreenhouse.states = {"5000": {"state": "rejected", "stage": "Rejected after panel"}}
+            q.enqueue(s, tenant_id=A, type="ats.reconcile", bot="ats", idempotency_key="check-ats-1")
+        _drain()
+        with session_scope() as s:
+            from recruitops.models import Job, Task
+
+            f["ats_tasks"] = len(s.scalars(select(Task.id).where(Task.tenant_id == A, Task.kind == "ats_conflict")).all())
+            f["ats_stage_kept"] = s.get(Application, f["app_strong"]).stage == app_stage
+            FakeGreenhouse.down = True
+            jid = q.enqueue(s, tenant_id=A, type="ats.reconcile", bot="ats", idempotency_key="check-ats-2").id
+        from recruitops.worker import run_until_idle
+
+        run_until_idle()
+        with session_scope() as s:
+            j = s.get(Job, jid)
+            f["ats_outage"] = getattr(j.status, "value", str(j.status))
+        FakeGreenhouse.down = False
+        _drain()
+    w.step("ats", ats)
+
+    def govtalent():
+        from recruitops.models import Job
+
+        lcat = api("POST", f"/tenants/{A}/lcats", LEAD,
+                   json={"contract": "W91-TEST", "code": "SE-III", "title": "Systems Engineer III", "min_years": 5,
+                         "min_education": "bachelor", "required_certs": [["CKA", "AWS SAA"]], "clearance_required": "Secret"})
+        cand = f["cand_strong"]
+        for fact in ({"kind": "years_experience", "value": "7", "verified": True},
+                     {"kind": "education", "value": "bachelor", "verified": True},
+                     {"kind": "certification", "value": "CKA", "verified": True}):
+            api("POST", f"/tenants/{A}/candidates/{cand}/facts", RECRUITER, json=fact)
+        job = api("POST", f"/tenants/{A}/lcats/{lcat['id']}/screen", RECRUITER)
+        _drain()
+        with session_scope() as s:
+            f["lcat_result"] = s.get(Job, job["job_id"]).result
+    w.step("govtalent", govtalent)
+
     def contracts():
         from datetime import date, timedelta
 
@@ -650,6 +743,44 @@ def _scenario(w: World, res: AgentResult) -> str | None:
         if leads:
             res.outputs["top lead signals"] = leads[0]["signals"]
         return "discovery.scan"
+    if a == "brief":
+        d = f.get("brief_draft") or {}
+        res.add("draft separates the candidate's account, what was observed and what is open",
+                bool(d.get("account")) and isinstance(d.get("observed"), list) and isinstance(d.get("open_questions"), list),
+                f"{len(d.get('account', []))} account, {len(d.get('observed', []))} observed, {len(d.get('open_questions', []))} open")
+        res.add("the candidate's account quotes their own r\u00e9sum\u00e9 word for word",
+                all(ln["text"].split('"')[1] in RESUMES["strong"] for ln in d.get("account", []) if '"' in ln["text"]))
+        res.add("a corrected version cannot be approved", f.get("approve_corrected") == 409, str(f.get("approve_corrected")))
+        res.add("an edit with a stale version is refused (412)", f.get("stale_edit") == 412, str(f.get("stale_edit")))
+        res.add("clients see nothing before a grant", f.get("client_before_grant") == 0)
+        seen = f.get("client_with_grant") or []
+        res.add("the client sees only the approved version", [x["version"] for x in seen] == [(f.get("brief_approved") or {}).get("version")])
+        res.add("internal fields never reach the client", all("corrections" not in x and "created_by" not in x for x in seen))
+        res.add("another client cannot open the brief", f.get("other_client_status") == 404, str(f.get("other_client_status")))
+        if seen:
+            res.outputs["approved brief as the client sees it"] = seen[0]
+        return None
+    if a == "client_assistant":
+        yes, no = f.get("assistant_yes") or {}, f.get("assistant_no") or {}
+        res.add("answers by quoting approved briefs", bool(yes.get("quotes")) and "Terraform" in (yes.get("answer") or ""))
+        res.add("declines what the briefs do not cover", not no.get("quotes") and "do not cover" in (no.get("answer") or ""))
+        res.add("a revoked grant closes access at once", f.get("after_revoke") == 404, str(f.get("after_revoke")))
+        res.outputs["assistant answer"] = yes.get("answer")
+        return "assistant.answer"
+    if a == "ats":
+        res.add("a difference becomes a task for a person", f.get("ats_tasks") == 1, str(f.get("ats_tasks")))
+        res.add("the pipeline stage is never changed by the sync", f.get("ats_stage_kept") is True)
+        res.add("an outage retries later and loses nothing", f.get("ats_outage") == "pending", str(f.get("ats_outage")))
+        return "ats.reconcile"
+    if a == "govtalent":
+        screen: dict = f.get("lcat_result") or {}
+        rows = screen.get("candidates") or []
+        checks = {c["requirement"].split(":")[0]: c["status"] for c in (rows[0]["checks"] if rows else [])}
+        res.add("uses only confirmed facts; a missing clearance is not met, never inferred",
+                bool(rows) and checks.get("Clearance") == "not_met" and rows[0]["overall"] == "not_qualified", json.dumps(checks))
+        res.add("results listed in neutral order, not ranked", screen.get("order") == "by name, not ranked")
+        res.outputs["labour-category screen"] = screen
+        return "govcon.screen_pool"
     if a == "contracts":
         inv, bills = f.get("invoices") or [], f.get("bills") or []
         res.add("a start that would leave a reserve shortfall is blocked", f.get("start_blocked") == 409, str(f.get("start_blocked")))

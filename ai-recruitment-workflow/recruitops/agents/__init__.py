@@ -2,11 +2,14 @@
 
 from recruitops.agents import (  # noqa: F401
     assessment,
+    ats,
+    briefs,
     career,
     communication,
     contracts,
     delivery,
     discovery,
+    govtalent,
     intake,
     lifecycle,
     packages,
