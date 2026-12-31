@@ -47,3 +47,23 @@ def test_a_name_in_the_logs_fails_the_check(tmp_path, isolated_env, monkeypatch)
     qual = report["agents"][0]
     assert qual["status"] == "failed"
     assert any(c["name"] == "no names or email addresses in logs" and not c["ok"] for c in qual["checks"])
+
+
+def test_signoff_needs_a_live_pass_and_a_name(tmp_path):
+    import json
+
+    log = tmp_path / "log.md"
+    report = {"model": "fake", "generated_at": "2027-01-04T10:00:00Z",
+              "agents": [{"agent": "intake", "status": "passed"}, {"agent": "brief", "status": "failed"}]}
+    path = tmp_path / "agent-check.json"
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="--live"):
+        agentcheck.signoff(str(path), ["intake"], "Dana Lee", log=log)
+    path.write_text(json.dumps({**report, "model": "live"}))
+    with pytest.raises(ValueError, match="brief"):
+        agentcheck.signoff(str(path), ["intake", "brief"], "Dana Lee", log=log)
+    with pytest.raises(ValueError, match="--by"):
+        agentcheck.signoff(str(path), ["intake"], " ", log=log)
+    rows = agentcheck.signoff(str(path), ["intake"], "Dana Lee", "read all outputs | fine", log=log)
+    assert len(rows) == 1 and "| intake | Dana Lee |" in rows[0] and "read all outputs / fine" in rows[0]
+    assert agentcheck.verified(log) == {"intake"}
