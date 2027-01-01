@@ -10,6 +10,22 @@ TEMPLATES: dict[str, tuple[str, str]] = {
                       "Hi {first_name},\n\nHere is your private link to see and manage your application for {role}, "
                       "approve or decline next steps, and control how your data is used:\n{link}\n\n"
                       "The link expires in {days} days.\n\n{sender}"),
+    "signup_welcome": ("Your profile with {agency}",
+                       "Hi {first_name},\n\nThanks for joining {agency}. Here is your private link to your profile, "
+                       "where you can add or change your résumé, tell us what you are looking for, and control how your "
+                       "data is used:\n{link}\n\nThe link expires in {days} days.\n\n{sender}"),
+    "career_trial_reminder": ("Your free trial ends in {days_left} days",
+                              "Hi {first_name},\n\nYour free trial of the career tools ends in {days_left} days. After "
+                              "that, {after}. The plan costs ${price} a month and you can cancel any time with one "
+                              "click here:\n{link}\n\nYour free account, applications and profile stay either way."
+                              "\n\n{sender}"),
+    "career_trial_ended": ("Your free trial has ended",
+                           "Hi {first_name},\n\nYour free trial of the career tools has ended. {outcome}\nManage it "
+                           "here:\n{link}\n\n{sender}"),
+    "brief_review": ("Please check what we will share about you",
+                     "Hi {first_name},\n\nBefore we share anything with the employer, please read the one-page brief we "
+                     "wrote about you. Confirm it, or tell us what to correct:\n{link}\n\nNothing is shared until you "
+                     "have confirmed it.\n\n{sender}"),
     "consent_request": ("Next step for {role}",
                         "Hi {first_name},\n\nThanks for your interest in {role}. Before we review your application, "
                         "please confirm how we may use your information and upload or confirm your résumé:\n{link}\n\n{sender}"),
@@ -53,7 +69,8 @@ TEMPLATES: dict[str, tuple[str, str]] = {
 }
 
 # Messages that are transactional for an engaged candidate (may auto-send when policy allows).
-TRANSACTIONAL = {"portal_access", "consent_request", "assessment_invite", "interview_slots", "interview_confirmed",
+TRANSACTIONAL = {"portal_access", "signup_welcome", "career_trial_reminder", "career_trial_ended",
+                 "consent_request", "brief_review", "assessment_invite", "interview_slots", "interview_confirmed",
                  "submission_approval", "status_update", "interview_rescheduled", "offer_received", "retention_checkin",
                  "employer_checkin"}
 

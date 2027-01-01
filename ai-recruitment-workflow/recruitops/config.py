@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-5"
     llm_monthly_budget_usd: float = 150.0
+    # Optional platform-wide ceiling on any one agency's monthly AI spend, whatever its package (agent-check --live).
+    llm_budget_ceiling_usd: float | None = None
     llm_input_cost_per_mtok: float = 3.0
     llm_output_cost_per_mtok: float = 15.0
 
@@ -45,6 +47,13 @@ class Settings(BaseSettings):
     stripe_api_key: str | None = None
     stripe_webhook_secret: str | None = None
     verification_provider: str = "fake"  # fake | manual
+    # Opt-in interview reminders by text. "off" (default) hides the opt-in; "fake" records texts in memory (local
+    # runs, tests); "twilio" needs the three secrets below.
+    sms_provider: str = "off"  # off | fake | twilio
+    twilio_account_sid: str | None = None
+    twilio_auth_token: str | None = None
+    twilio_from_number: str | None = None
+    sms_reminder_hours: int = 24  # how long before an interview the reminder goes out
     job_board_fetch: str = "fake"  # fake | live (public Greenhouse/Lever job-board APIs)
 
     # Lever and Bullhorn credentials arrive as JSON secrets keyed by employer id (RECRUITOPS_LEVER_CREDENTIALS,
@@ -93,6 +102,7 @@ class Settings(BaseSettings):
     outreach_follow_up_days: int = 5  # one follow-up after a first contact with no reply (still reviewed)
     interview_max_reschedules: int = 2  # candidate self-service; after this a coordinator takes over
     access_review_days: int = 90
+    careerai_counsel_signed_off: bool = False  # live Stripe charges to candidates stay off until counsel signs off
     careerai_enabled: bool = False  # candidate subscriptions: off until counsel has reviewed (docs/commercial.md)
     candidate_retention_days: int = 730  # inactive candidates are anonymized after this
     record_retention_years: int = 4  # California ADS records: 4 years; Colorado: 3

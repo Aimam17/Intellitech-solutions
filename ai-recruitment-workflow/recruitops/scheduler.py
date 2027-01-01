@@ -3,7 +3,7 @@
 Mail polling every ``poll_mail_minutes``; package housekeeping (trial ends, due downgrades) at 01:00; business
 discovery at 07:00; the daily report and bias monitoring at
 ``daily_report_at``; the retention sweep at 02:00; placement follow-ups at 09:00; outreach follow-ups at 10:00 on
-weekdays; per-use billing on the 1st of the month (all in the firm's time zone). Runs as a long-lived service, or
+weekdays; opt-in interview text reminders hourly; per-use billing on the 1st of the month (all in the firm's time zone). Runs as a long-lived service, or
 with ``--once`` from EventBridge Scheduler. Daily jobs carry the date in their
 idempotency key and only run within two hours of their time, so restarts or a second scheduler never duplicate them.
 """
@@ -41,6 +41,9 @@ def due_jobs(now_local: datetime, last_poll: datetime | None, settings: Settings
         out.append(("communication.ingest", "communication", f"poll-mail:{slot.isoformat()}"))
     day = now_local.date().isoformat()
     daily = [("01:00", "orchestrator.plan_sweep", "orchestrator", "plan-sweep", False),
+             ("08:00", "careerai.trial_sweep", "communication", "career-trials", False),
+             ("06:00", "contracts.reserve_check", "contracts", "reserve-check", False),
+             ("05:00", "ats.reconcile", "ats", "ats-reconcile", False),
              ("07:00", "discovery.scan", "discovery", "discovery-scan", True),
              (settings.daily_report_at, "monitoring.daily", "monitoring", "daily-report", True),
              ("02:00", "compliance.retention_sweep", "monitoring", "retention-sweep", False),
@@ -53,6 +56,8 @@ def due_jobs(now_local: datetime, last_poll: datetime | None, settings: Settings
         scheduled = now_local.replace(hour=h, minute=m, second=0, microsecond=0)
         if scheduled <= now_local < scheduled + timedelta(hours=2):
             out.append((job_type, agent, f"{kind}:{day}"))
+    if settings.sms_provider != "off":  # hourly: text reminders for interviews about a day away
+        out.append(("interview.sms_reminder_sweep", "interview", f"sms-reminders:{day}T{now_local.hour:02d}"))
     if now_local.day == 1 and 3 <= now_local.hour < 5:  # per-use charges for the month that just ended
         period = (now_local.date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
         out.append(("billing.report_usage", "orchestrator", f"usage-report:{period}"))

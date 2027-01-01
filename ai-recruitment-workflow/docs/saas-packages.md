@@ -81,12 +81,25 @@ Every built agent must pass:
 8. the Starter agency's data is untouched;
 9. an agent outside Starter is refused for the Starter agency.
 
-Agents without code yet are reported as "not built yet" (brief, contracts, ATS sync, client assistant, GovTalent);
-later phases add them. CI runs the fake-model check on every change and keeps the report for 30 days.
+All 15 agents now have their own scenario and pass with the fake model; an agent without code would be reported as
+"not built yet". CI runs the fake-model check on every change and keeps the report for 30 days.
 
-`--live` uses the configured model (`RECRUITOPS_LLM_PROVIDER=claude` and its key) under `--max-usd` (default $5).
-An agent is **verified** when it passes with the fake model and with the real model and a founder has read the
-outputs the report lists.
+`--live` uses the configured model (`RECRUITOPS_LLM_PROVIDER=claude` and its key) under `--max-usd` (default $5 per
+test agency, enforced through `RECRUITOPS_LLM_BUDGET_CEILING_USD`). An agent is **verified** when it passes with the
+fake model and with the real model and a founder has read the outputs the report lists.
+
+To run it without putting a key on anyone's laptop: create the GitHub environment `recruitops-agent-check` with the
+secret `RECRUITOPS_ANTHROPIC_API_KEY`, then run the workflow *ai-recruitment-workflow agent check (real model)* by
+hand (choose the cap and, optionally, the agents). Download the report artifact, read each agent's outputs, then
+record the sign-off and commit it in a pull request:
+
+```bash
+recruitops-admin agent-signoff --report agent-check.json --agent intake --agent qualification --by "Dana Lee" \
+  --notes "read every output; criteria and quotes accurate"
+```
+
+The command refuses a report that is not from a live run, an agent that did not pass, or a missing name. Sign-offs
+live in [agent-verification-log.md](agent-verification-log.md).
 
 ## Engineering checks added in phase 0
 

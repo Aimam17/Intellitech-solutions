@@ -102,10 +102,10 @@ class _Capture(logging.Handler):
 def _prepare_env(workdir: Path, live: bool, max_usd: float, database_url: str | None) -> None:
     env = {"DATABASE_URL": database_url or f"sqlite:///{workdir}/agent-check.db",
            "DOCUMENT_STORE_PATH": str(workdir / "docs"), "FAKE_STATE_DIR": str(workdir / "fake"),
-           "MAIL_PROVIDER": "fake", "CALENDAR_PROVIDER": "fake", "BILLING_PROVIDER": "fake",
+           "MAIL_PROVIDER": "fake", "CALENDAR_PROVIDER": "fake", "BILLING_PROVIDER": "fake", "SMS_PROVIDER": "fake",
            "PLATFORM_ADMINS": ADMIN, "AUTH_MODE": "dev", "ENVIRONMENT": "development",
            "JOB_BACKOFF_BASE_SECONDS": "0", "RATE_LIMIT_PER_MINUTE": "100000",
-           "LLM_MONTHLY_BUDGET_USD": str(max_usd)}
+           "LLM_MONTHLY_BUDGET_USD": str(max_usd), "LLM_BUDGET_CEILING_USD": str(max_usd)}
     if not live:
         env["LLM_PROVIDER"] = "fake"
     for k, v in env.items():
@@ -168,10 +168,12 @@ def _portal_token(tenant: str, kind: str, subject_id: str) -> str:
 
 
 def _apply(api: _Client, slug: str, req: str, who: str) -> dict:
+    from recruitops.resumes import text_pdf
+
     first, last, email = PEOPLE[who]
     return api("POST", f"/public/{slug}/jobs/{req}/apply",
                data={"first_name": first, "last_name": last, "email": email, "consent_processing": "true"},
-               files={"resume": (f"{who}.txt", io.BytesIO(RESUMES[who].encode()), "text/plain")})
+               files={"resume": (f"{who}.pdf", io.BytesIO(text_pdf(RESUMES[who])), "application/pdf")})
 
 
 # ============================================================================================ the walk
@@ -275,7 +277,7 @@ def _walk(w: World) -> None:
         big = api.c.post(f"/public/scale-check/jobs/{f['req']}/apply",
                          data={"first_name": "Big", "last_name": "File", "email": "big.file@example.com",
                                "consent_processing": "true"},
-                         files={"resume": ("big.txt", io.BytesIO(b"x" * (16 * 1024 * 1024)), "text/plain")})
+                         files={"resume": ("big.pdf", io.BytesIO(b"%PDF-1.4\n" + b"x" * (6 * 1024 * 1024)), "application/pdf")})
         f["oversize_status"] = big.status_code
         f["app_strong"] = _apply(api, "scale-check", f["req"], "strong")["application_id"]
         f["app_thin"] = _apply(api, "scale-check", f["req"], "thin")["application_id"]
@@ -371,6 +373,136 @@ def _walk(w: World) -> None:
         f["leads"] = api("GET", f"/tenants/{A}/leads", RECRUITER)
     w.step("discovery", discovery)
 
+    def briefs():
+        app = f["app_strong"]
+        api("POST", f"/tenants/{A}/applications/{app}/briefs", RECRUITER)
+        _drain()
+        b = api("GET", f"/tenants/{A}/applications/{app}/briefs", RECRUITER)[-1]
+        f["brief_draft"] = b
+        api("POST", f"/tenants/{A}/briefs/{b['id']}/send-to-candidate", RECRUITER)
+        _drain()
+        api("POST", f"/portal/api/candidate/briefs/{b['id']}/review", token=f["cand_token"],
+            json={"corrections": [{"section": "account", "text": "The 40 accounts were across two AWS Organizations."}]})
+        f["approve_corrected"] = api.c.post(f"/tenants/{A}/briefs/{b['id']}/approve", headers={"X-User-Email": LEAD}).status_code
+        f["stale_edit"] = api.c.patch(f"/tenants/{A}/briefs/{b['id']}", json={"headline": "x"},
+                                      headers={"X-User-Email": RECRUITER, "If-Match": '"0"'}).status_code
+        b2 = api("PATCH", f"/tenants/{A}/briefs/{b['id']}", RECRUITER, headers={"If-Match": f'"{b["version"]}"'},
+                 json={"account": [*b["account"], {"text": "Terraform across 40 accounts in two AWS Organizations.",
+                                                   "source": "candidate correction"}]})
+        api("POST", f"/tenants/{A}/briefs/{b2['id']}/send-to-candidate", RECRUITER)
+        api("POST", f"/portal/api/candidate/briefs/{b2['id']}/review", token=f["cand_token"], json={"confirm": True})
+        api("POST", f"/tenants/{A}/briefs/{b2['id']}/approve", LEAD)
+        f["brief_approved"] = b2
+        emp = _portal_token(A, "employer_contact", f["contact"])
+        f["client_before_grant"] = len(api("GET", "/portal/api/employer/briefs", token=emp))
+        grant = api("POST", f"/tenants/{A}/requisitions/{f['req']}/grants", LEAD, json={"contact_id": f["contact"], "days": 14})
+        f["client_with_grant"] = api("GET", "/portal/api/employer/briefs", token=emp)
+        other_emp = api("POST", f"/tenants/{A}/employers", RECRUITER, json={"name": "Northwind Health", "status": "active"})["id"]
+        other = api("POST", f"/tenants/{A}/employers/{other_emp}/contacts", RECRUITER,
+                    json={"name": "Sam Ortiz", "email": "sam@northwind.test"})["id"]
+        f["other_client_status"] = api.c.get(f"/portal/api/employer/briefs/{b2['id']}",
+                                             headers={"X-Portal-Token": _portal_token(A, "employer_contact", other)}).status_code
+        f["emp_token"], f["grant"] = emp, grant["id"]
+    w.step("briefs", briefs)
+
+    def assistant():
+        emp = f["emp_token"]
+        j1 = api("POST", "/portal/api/employer/assistant", token=emp,
+                 json={"requisition_id": f["req"], "question": "What Terraform experience does the candidate have?"})
+        j2 = api("POST", "/portal/api/employer/assistant", token=emp,
+                 json={"requisition_id": f["req"], "question": "What is their date of birth?"})
+        _drain()
+        f["assistant_yes"] = api("GET", f"/portal/api/employer/assistant/{j1['job_id']}", token=emp)
+        f["assistant_no"] = api("GET", f"/portal/api/employer/assistant/{j2['job_id']}", token=emp)
+        api("DELETE", f"/tenants/{A}/grants/{f['grant']}", LEAD)
+        f["after_revoke"] = api.c.get(f"/portal/api/employer/briefs/{f['brief_approved']['id']}",
+                                      headers={"X-Portal-Token": emp}).status_code
+    w.step("client assistant", assistant)
+
+    def ats():
+        from recruitops import queue as q
+        from recruitops.integrations.ats import FakeGreenhouse
+        from recruitops.models import Employer, Submission
+
+        with session_scope() as s:
+            sub = s.scalar(select(Submission).where(Submission.tenant_id == A))
+            s.get(Employer, sub.employer_id).ats = "greenhouse"
+            sub.channel, sub.external_ids = "greenhouse", {"candidate_id": 1000, "application_id": 5000}
+            app_stage = s.get(Application, sub.application_id).stage
+            FakeGreenhouse.states = {"5000": {"state": "rejected", "stage": "Rejected after panel"}}
+            q.enqueue(s, tenant_id=A, type="ats.reconcile", bot="ats", idempotency_key="check-ats-1")
+        _drain()
+        with session_scope() as s:
+            from recruitops.models import Job, Task
+
+            f["ats_tasks"] = len(s.scalars(select(Task.id).where(Task.tenant_id == A, Task.kind == "ats_conflict")).all())
+            f["ats_stage_kept"] = s.get(Application, f["app_strong"]).stage == app_stage
+            FakeGreenhouse.down = True
+            jid = q.enqueue(s, tenant_id=A, type="ats.reconcile", bot="ats", idempotency_key="check-ats-2").id
+        from recruitops.worker import run_until_idle
+
+        run_until_idle()
+        with session_scope() as s:
+            j = s.get(Job, jid)
+            f["ats_outage"] = getattr(j.status, "value", str(j.status))
+        FakeGreenhouse.down = False
+        _drain()
+    w.step("ats", ats)
+
+    def govtalent():
+        from recruitops.models import Job
+
+        lcat = api("POST", f"/tenants/{A}/lcats", LEAD,
+                   json={"contract": "W91-TEST", "code": "SE-III", "title": "Systems Engineer III", "min_years": 5,
+                         "min_education": "bachelor", "required_certs": [["CKA", "AWS SAA"]], "clearance_required": "Secret"})
+        cand = f["cand_strong"]
+        for fact in ({"kind": "years_experience", "value": "7", "verified": True},
+                     {"kind": "education", "value": "bachelor", "verified": True},
+                     {"kind": "certification", "value": "CKA", "verified": True}):
+            api("POST", f"/tenants/{A}/candidates/{cand}/facts", RECRUITER, json=fact)
+        job = api("POST", f"/tenants/{A}/lcats/{lcat['id']}/screen", RECRUITER)
+        _drain()
+        with session_scope() as s:
+            f["lcat_result"] = s.get(Job, job["job_id"]).result
+    w.step("govtalent", govtalent)
+
+    def contracts():
+        from datetime import date, timedelta
+
+        from recruitops.resumes import text_pdf
+
+        pdf = text_pdf("Form W-9 (synthetic test document)")
+        ins = text_pdf("Certificate of insurance (synthetic test document)")
+        sup = api("POST", f"/tenants/{A}/suppliers", LEAD,
+                  data={"company": "Rivera Cloud LLC", "contact_name": "Jordan Rivera", "contact_email": "billing@rivera.test",
+                        "insurance_expires_on": (date.today() + timedelta(days=365)).isoformat()},
+                  files={"w9": ("w9.pdf", io.BytesIO(pdf), "application/pdf"),
+                         "insurance": ("coi.pdf", io.BytesIO(ins), "application/pdf")})
+        monday = date.today() - timedelta(days=date.today().weekday())
+        eng = api("POST", f"/tenants/{A}/engagements", LEAD,
+                  json={"employer_id": f["employer"], "candidate_id": f["cand_strong"], "supplier_id": sup["id"],
+                        "bill_rate": "120", "pay_rate": "90", "start_date": monday.isoformat(),
+                        "approver_contact_id": f["contact"]})
+        api("POST", f"/tenants/{A}/cash-balances", OWNER, json={"as_of": date.today().isoformat(), "operating": "10000"})
+        blocked = api.c.post(f"/tenants/{A}/engagements/{eng['id']}/start", json={}, headers={"X-User-Email": OWNER})
+        f["start_blocked"] = blocked.status_code
+        api("POST", f"/tenants/{A}/cash-balances", OWNER, json={"as_of": date.today().isoformat(), "operating": "20000"})
+        api("POST", f"/tenants/{A}/engagements/{eng['id']}/start", OWNER, json={})
+        ts = api("POST", f"/tenants/{A}/engagements/{eng['id']}/timesheets", RECRUITER,
+                 json={"week_start": monday.isoformat(), "hours": "40"})
+        f["staff_cannot_approve"] = api.c.post(f"/portal/api/employer/timesheets/{ts['id']}/decision",
+                                               json={"approve": True}).status_code
+        with session_scope() as s:
+            ctc = s.get(EmployerContact, f["contact"]).id
+        emp = _portal_token(A, "employer_contact", ctc)
+        api("POST", f"/portal/api/employer/timesheets/{ts['id']}/decision", token=emp, json={"approve": True})
+        _drain()
+        f["invoices"] = api("GET", f"/tenants/{A}/client-invoices", OWNER)
+        f["bills"] = api("GET", f"/tenants/{A}/supplier-bills", OWNER)
+        f["margin"] = api("GET", f"/tenants/{A}/contracts/margin", OWNER, params={"month": monday.strftime("%Y-%m")})
+        f["reserve"] = api("GET", f"/tenants/{A}/contracts/reserve", OWNER)
+    w.step("contracts", contracts)
+
     def monitoring():
         from recruitops import queue as q
 
@@ -392,6 +524,14 @@ def _walk(w: World) -> None:
         _drain()
         f["signup"] = {"first": r1.status_code, "same_receipt": r1.json() == r2.json(), "changed_body": r3.status_code,
                        "receipt": r1.json().get("receipt_id")}
+        inq = {"full_name": "Morgan Blake", "email": "morgan@northwind.test", "phone": "212 555 0142",
+               "message": "We need a contract SRE for six months."}
+        i1 = api.c.post("/api/v1/agencies/scale-check/inquiries", json=inq, headers={"Idempotency-Key": "check-inquiry-1"})
+        i2 = api.c.post("/api/v1/agencies/scale-check/inquiries", json=inq, headers={"Idempotency-Key": "check-inquiry-1"})
+        c1 = api.c.post("/api/v1/agencies/scale-check/candidates", headers={"Idempotency-Key": "check-cand-1"},
+                        data={"full_name": "Riley Chen", "email": "riley.chen@example.org", "consent_processing": "true"})
+        _drain()
+        f["inquiry"] = {"first": i1.status_code, "same_receipt": i1.json() == i2.json(), "candidate": c1.status_code}
     w.step("intake", intake)
 
 
@@ -517,6 +657,18 @@ def _scenario(w: World, res: AgentResult) -> str | None:
         res.add("one verification email", len(sent) == 1, f"{len(sent)} sent")
         if sent:
             res.outputs["verification email"] = sent[0]["body"]
+        inq = f.get("inquiry", {})
+        res.add("employer inquiry: one receipt on retry", inq.get("first") == 201 and inq.get("same_receipt"), json.dumps(inq))
+        res.add("candidate sign-up without a job or r\u00e9sum\u00e9 accepted", inq.get("candidate") == 201)
+        from recruitops.models import Inquiry, Task
+
+        with session_scope() as s:
+            n_inq = len(s.scalars(select(Inquiry.id).where(Inquiry.tenant_id == w.A)).all())
+            n_task = len(s.scalars(select(Task.id).where(Task.tenant_id == w.A, Task.kind.in_(["inquiry", "candidate"]))).all())
+        res.add("one record and one notification per request", n_inq == 1 and n_task == 2, f"{n_inq} inquiries, {n_task} tasks")
+        owner_mail = [m for m in getattr(providers.mail_for(w.A, get_settings()), "sent", []) if m["subject"].startswith("New ")]
+        res.add("notifications carry no personal details",
+                all("Morgan" not in m["body"] and "northwind" not in m["body"] and "Riley" not in m["body"] for m in owner_mail))
         return None
     if a == "sourcing":
         res.add("wrong file type refused", f.get("wrong_type_status") in (400, 413, 415, 422), str(f.get("wrong_type_status")))
@@ -524,9 +676,9 @@ def _scenario(w: World, res: AgentResult) -> str | None:
         res.add("applying twice keeps one application", f.get("duplicate_apply_same_application") is True)
         with session_scope() as s:
             docs = s.scalars(select(Document).where(Document.tenant_id == w.A)).all()
-            n_cands = len(s.scalars(select(Candidate.id).where(Candidate.tenant_id == w.A)).all())
+            emails = s.scalars(select(Candidate.email).where(Candidate.tenant_id == w.A)).all()
         res.add("every accepted r\u00e9sum\u00e9 parsed to text", bool(docs) and all(d.text_key for d in docs), f"{len(docs)} documents")
-        res.add("one candidate per person", n_cands == 2, f"{n_cands} candidates")
+        res.add("one candidate per person", len(emails) == len(set(emails)) and len(emails) >= 2, f"{len(emails)} candidates")
         return None
     if a == "qualification":
         res.add("criteria drafted but not approved until a person approves",
@@ -591,6 +743,57 @@ def _scenario(w: World, res: AgentResult) -> str | None:
         if leads:
             res.outputs["top lead signals"] = leads[0]["signals"]
         return "discovery.scan"
+    if a == "brief":
+        d = f.get("brief_draft") or {}
+        res.add("draft separates the candidate's account, what was observed and what is open",
+                bool(d.get("account")) and isinstance(d.get("observed"), list) and isinstance(d.get("open_questions"), list),
+                f"{len(d.get('account', []))} account, {len(d.get('observed', []))} observed, {len(d.get('open_questions', []))} open")
+        res.add("the candidate's account quotes their own r\u00e9sum\u00e9 word for word",
+                all(ln["text"].split('"')[1] in RESUMES["strong"] for ln in d.get("account", []) if '"' in ln["text"]))
+        res.add("a corrected version cannot be approved", f.get("approve_corrected") == 409, str(f.get("approve_corrected")))
+        res.add("an edit with a stale version is refused (412)", f.get("stale_edit") == 412, str(f.get("stale_edit")))
+        res.add("clients see nothing before a grant", f.get("client_before_grant") == 0)
+        seen = f.get("client_with_grant") or []
+        res.add("the client sees only the approved version", [x["version"] for x in seen] == [(f.get("brief_approved") or {}).get("version")])
+        res.add("internal fields never reach the client", all("corrections" not in x and "created_by" not in x for x in seen))
+        res.add("another client cannot open the brief", f.get("other_client_status") == 404, str(f.get("other_client_status")))
+        if seen:
+            res.outputs["approved brief as the client sees it"] = seen[0]
+        return None
+    if a == "client_assistant":
+        yes, no = f.get("assistant_yes") or {}, f.get("assistant_no") or {}
+        res.add("answers by quoting approved briefs", bool(yes.get("quotes")) and "Terraform" in (yes.get("answer") or ""))
+        res.add("declines what the briefs do not cover", not no.get("quotes") and "do not cover" in (no.get("answer") or ""))
+        res.add("a revoked grant closes access at once", f.get("after_revoke") == 404, str(f.get("after_revoke")))
+        res.outputs["assistant answer"] = yes.get("answer")
+        return "assistant.answer"
+    if a == "ats":
+        res.add("a difference becomes a task for a person", f.get("ats_tasks") == 1, str(f.get("ats_tasks")))
+        res.add("the pipeline stage is never changed by the sync", f.get("ats_stage_kept") is True)
+        res.add("an outage retries later and loses nothing", f.get("ats_outage") == "pending", str(f.get("ats_outage")))
+        return "ats.reconcile"
+    if a == "govtalent":
+        screen: dict = f.get("lcat_result") or {}
+        rows = screen.get("candidates") or []
+        checks = {c["requirement"].split(":")[0]: c["status"] for c in (rows[0]["checks"] if rows else [])}
+        res.add("uses only confirmed facts; a missing clearance is not met, never inferred",
+                bool(rows) and checks.get("Clearance") == "not_met" and rows[0]["overall"] == "not_qualified", json.dumps(checks))
+        res.add("results listed in neutral order, not ranked", screen.get("order") == "by name, not ranked")
+        res.outputs["labour-category screen"] = screen
+        return "govcon.screen_pool"
+    if a == "contracts":
+        inv, bills = f.get("invoices") or [], f.get("bills") or []
+        res.add("a start that would leave a reserve shortfall is blocked", f.get("start_blocked") == 409, str(f.get("start_blocked")))
+        res.add("hours need the client's approver, not agency staff", f.get("staff_cannot_approve") in (401, 403, 404),
+                str(f.get("staff_cannot_approve")))
+        res.add("invoice and supplier bill match the cent (40 h x $120 and x $90)",
+                [i["amount"] for i in inv] == ["4800.00"] and [b["amount"] for b in bills] == ["3600.00"],
+                f"{[i['amount'] for i in inv]} / {[b['amount'] for b in bills]}")
+        res.add("margin report shows the $1,200 spread", (f.get("margin") or {}).get("spread") == "1200.00")
+        res.add("reserve counts next month's $14,400 supplier pay", (f.get("reserve") or {}).get("next_month_obligations") == "14400.00",
+                json.dumps(f.get("reserve")))
+        res.outputs["reserve"] = f.get("reserve")
+        return "contracts.reserve_check"
     if a == "monitoring":
         an = f.get("analytics") or {}
         res.add("analytics answer", bool(an))
@@ -676,6 +879,51 @@ def _markdown(report: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+LOG = Path(__file__).resolve().parent.parent / "docs" / "agent-verification-log.md"
+LOG_HEADER = """# Agent verification log
+
+An agent is **verified** when it has passed agent-check with the fake model (CI, on every change) and with the real
+model, and a founder has read the outputs the report lists. Rows are added by
+`recruitops-admin agent-signoff --report <live agent-check.json> --agent <name> --by "<name>"` and committed through a
+pull request, so every sign-off is reviewed. A later change to an agent's code means checking it again.
+
+| Signed on | Agent | Verified by | Live report (sha256) | Report time | Notes |
+| --- | --- | --- | --- | --- | --- |
+"""
+
+
+def signoff(report_path: str, agents: list[str], by: str, notes: str = "", log: Path = LOG) -> list[str]:
+    """Record a founder's sign-off for agents that passed a live run. Refuses anything else."""
+    import hashlib
+
+    raw = Path(report_path).read_bytes()
+    report = json.loads(raw)
+    if report.get("model") != "live":
+        raise ValueError("sign-off needs a report from a --live run (the real model)")
+    if not by.strip():
+        raise ValueError("say who is signing off (--by)")
+    status = {a["agent"]: a["status"] for a in report.get("agents", [])}
+    bad = [a for a in agents if status.get(a) != "passed"]
+    if bad:
+        raise ValueError("these agents did not pass in that report: " + ", ".join(bad))
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    if not log.exists():
+        log.write_text(LOG_HEADER)
+    clean = notes.replace("|", "/").replace("\n", " ").strip()
+    rows = [f"| {time.strftime('%Y-%m-%d')} | {a} | {by.strip()} | {digest} | {report.get('generated_at', '')} | {clean} |"
+            for a in agents]
+    with log.open("a") as fh:
+        fh.write("\n".join(rows) + "\n")
+    return rows
+
+
+def verified(log: Path = LOG) -> set[str]:
+    if not log.exists():
+        return set()
+    return {line.split("|")[2].strip() for line in log.read_text().splitlines()
+            if line.startswith("| 2") and line.count("|") >= 7}
+
+
 def main(args) -> int:
     from recruitops import workforce
 
@@ -685,8 +933,9 @@ def main(args) -> int:
             print(f"unknown agent {a}; choose from {', '.join(workforce.AGENTS)}")
             return 2
     report = run(agents, live=args.live, max_usd=args.max_usd, out_dir=args.out, database_url=args.database_url)
+    done = verified()
     for a in report["agents"]:
-        print(f"{a['status']:>14}  {a['title']}")
+        print(f"{a['status']:>14}  {a['title']}" + ("  (signed off)" if a["agent"] in done else ""))
     if report["walk_errors"]:
         print("steps that failed:\n  " + "\n  ".join(report["walk_errors"]))
     print(f"report: {args.out}/agent-check.md" if args.out else "")

@@ -8,9 +8,10 @@ in CI. "Optional" means it is in the code and the Terraform, but switched off un
 
 `recruitops/workforce.py` defines the master orchestrator and fourteen workers. Every job in the queue belongs to
 exactly one of them, so controls, budgets, metrics and the command center all use the same names. The agency's
-package decides which agents run ([saas-packages.md](saas-packages.md)). The table lists the agents with code
-today; Intake also handles agency sign-up verification, and Candidate brief, Contracts and finance, ATS sync, Client
-assistant and GovTalent gain their jobs in later phases of the build plan.
+package decides which agents run ([saas-packages.md](saas-packages.md)). The table lists the original nine;
+the six added with the packages are Intake (`intake.notify`, `intake.agency_verification`), Candidate brief
+(`brief.draft`), Contracts and finance (`contracts.invoice`, `contracts.reserve_check`), ATS sync (`ats.reconcile`),
+Client assistant (`assistant.answer`) and GovTalent (`govcon.screen_pool`).
 
 | Agent | Jobs it owns | Who decides |
 |---|---|---|
@@ -35,6 +36,7 @@ jobs are independent: workers lease jobs with `FOR UPDATE SKIP LOCKED`, and each
 | Next.js / React portals | Five portals as dependency-free pages served by the API (`static/`): admin/finance and recruiter (dashboard tabs), employer, candidate, compliance | Built. Same capabilities without a second runtime to patch and scan. A Next.js front end can call the same API later. |
 | CloudFront + WAF + Cognito | WAF (regional, on the ALB) is always on. CloudFront in front of the ALB: `enable_cloudfront`. Staff sign-in: the agency's own IdP through the ALB's OIDC action, or Cognito with MFA (`auth_provider = "cognito"`). | Built; CloudFront and Cognito optional |
 | API Gateway / ALB + FastAPI on ECS Fargate | ALB + FastAPI on Fargate (API, worker, scheduler, migration task) | Built |
+| Multi-tenant isolation | Agency scoping in every query, plus PostgreSQL row-level security on all 52 agency tables, bound per request, portal session and job ([data-separation.md](data-separation.md)) | Built |
 | LangGraph master orchestrator | Policy-gated orchestrator: a durable Postgres job queue, a policy table every action passes through, approvals with an `on_approve` job, and a pipeline that refuses skipped gates | Built. Equivalent control without a graph runtime. The workflow is a state machine (`pipeline.TRANSITIONS`) plus durable jobs, which is what LangGraph would add; adding LangGraph would not change who decides. |
 | Step Functions + EventBridge + SQS / DLQ | EventBridge Scheduler runs the scheduler every 5 minutes (`scheduler_mode = "eventbridge"`, the default). The leased Postgres queue gives durable states, idempotency keys, bounded retries with backoff, a dead-letter state with replay, and Teams escalation. | Built. One transactional store means an agent's writes and its job state commit together, which SQS cannot do. |
 | Eight worker agents + authorized integrations | See above. Integrations: Claude, Gmail/Google Calendar, Greenhouse Harvest v3, Lever, Bullhorn, public job boards, Stripe, verification vendors, Voyage embeddings | Built (Lever and Bullhorn need credentials per employer) |

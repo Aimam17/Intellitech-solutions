@@ -1,5 +1,19 @@
 {
   "routes": {
+    "DELETE /portal/api/candidate/resume": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "DELETE /portal/api/candidate/text-reminders": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
     "DELETE /tenants/{tenant_id}/expenses/{expense_id}": {
       "body": [],
       "parameters": [
@@ -8,6 +22,17 @@
       ],
       "responses": [
         "204",
+        "422"
+      ]
+    },
+    "DELETE /tenants/{tenant_id}/grants/{grant_id}": {
+      "body": [],
+      "parameters": [
+        "path:grant_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
         "422"
       ]
     },
@@ -71,6 +96,13 @@
         "200"
       ]
     },
+    "GET /portal/api/candidate/briefs": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
     "GET /portal/api/candidate/career": {
       "body": [],
       "parameters": [],
@@ -79,6 +111,13 @@
       ]
     },
     "GET /portal/api/candidate/career/jobs": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/candidate/career/salary-guide": {
       "body": [],
       "parameters": [],
       "responses": [
@@ -109,6 +148,47 @@
         "200"
       ]
     },
+    "GET /portal/api/candidate/resume": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/candidate/text-reminders": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/employer/assistant/{job_id}": {
+      "body": [],
+      "parameters": [
+        "path:job_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /portal/api/employer/briefs": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
+    "GET /portal/api/employer/briefs/{brief_id}": {
+      "body": [],
+      "parameters": [
+        "path:brief_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "GET /portal/api/employer/me": {
       "body": [],
       "parameters": [],
@@ -131,6 +211,13 @@
       "responses": [
         "200",
         "422"
+      ]
+    },
+    "GET /portal/api/employer/timesheets": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
       ]
     },
     "GET /public/{slug}/jobs": {
@@ -164,6 +251,17 @@
       ]
     },
     "GET /tenants/{tenant_id}/applications/{app_id}": {
+      "body": [],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/applications/{app_id}/briefs": {
       "body": [],
       "parameters": [
         "path:app_id*",
@@ -251,6 +349,16 @@
         "422"
       ]
     },
+    "GET /tenants/{tenant_id}/client-invoices": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "GET /tenants/{tenant_id}/command-center": {
       "body": [],
       "parameters": [
@@ -314,6 +422,27 @@
         "422"
       ]
     },
+    "GET /tenants/{tenant_id}/contracts/margin": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:month"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/contracts/reserve": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "GET /tenants/{tenant_id}/discovery/signals": {
       "body": [],
       "parameters": [
@@ -345,6 +474,16 @@
         "422"
       ]
     },
+    "GET /tenants/{tenant_id}/engagements": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "GET /tenants/{tenant_id}/expenses": {
       "body": [],
       "parameters": [
@@ -361,6 +500,39 @@
       "parameters": [
         "path:tenant_id*",
         "query:year"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/inbox": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*",
+        "query:due",
+        "query:owner"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/inquiries": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/inquiries/{inquiry_id}": {
+      "body": [],
+      "parameters": [
+        "path:inquiry_id*",
+        "path:tenant_id*"
       ],
       "responses": [
         "200",
@@ -485,6 +657,17 @@
         "422"
       ]
     },
+    "GET /tenants/{tenant_id}/requisitions/{req_id}/grants": {
+      "body": [],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "GET /tenants/{tenant_id}/settings": {
       "body": [],
       "parameters": [
@@ -500,6 +683,26 @@
       "parameters": [
         "path:tenant_id*",
         "query:bid*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/supplier-bills": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "GET /tenants/{tenant_id}/suppliers": {
+      "body": [],
+      "parameters": [
+        "path:tenant_id*"
       ],
       "responses": [
         "200",
@@ -529,12 +732,40 @@
         "422"
       ]
     },
+    "PATCH /tenants/{tenant_id}/briefs/{brief_id}": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "header:If-Match",
+        "path:brief_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "PATCH /tenants/{tenant_id}/employers/{employer_id}": {
       "body": [
         "application/json"
       ],
       "parameters": [
         "path:employer_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PATCH /tenants/{tenant_id}/inquiries/{inquiry_id}": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "header:If-Match",
+        "path:inquiry_id*",
         "path:tenant_id*"
       ],
       "responses": [
@@ -573,6 +804,32 @@
       ],
       "parameters": [
         "header:Idempotency-Key"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /api/v1/agencies/{slug}/candidates": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [
+        "header:Idempotency-Key",
+        "path:slug*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /api/v1/agencies/{slug}/inquiries": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "header:Idempotency-Key",
+        "path:slug*"
       ],
       "responses": [
         "201",
@@ -623,7 +880,36 @@
         "422"
       ]
     },
+    "POST /portal/api/candidate/briefs/{brief_id}/review": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:brief_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/career/cancel": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "200"
+      ]
+    },
     "POST /portal/api/candidate/career/checkout": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/career/interview-practice": {
       "body": [
         "application/json"
       ],
@@ -638,6 +924,13 @@
       "parameters": [],
       "responses": [
         "202"
+      ]
+    },
+    "POST /portal/api/candidate/career/trial": {
+      "body": [],
+      "parameters": [],
+      "responses": [
+        "201"
       ]
     },
     "POST /portal/api/candidate/consents": {
@@ -714,6 +1007,26 @@
         "422"
       ]
     },
+    "POST /portal/api/candidate/resume/builder/preview": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/candidate/resume/builder/save": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
     "POST /portal/api/candidate/review-mode": {
       "body": [
         "application/json"
@@ -746,6 +1059,16 @@
         "422"
       ]
     },
+    "POST /portal/api/employer/assistant": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "202",
+        "422"
+      ]
+    },
     "POST /portal/api/employer/feedback": {
       "body": [
         "application/json"
@@ -766,12 +1089,34 @@
         "422"
       ]
     },
+    "POST /portal/api/employer/role-requests": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
     "POST /portal/api/employer/submissions/{sub_id}/decision": {
       "body": [
         "application/json"
       ],
       "parameters": [
         "path:sub_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /portal/api/employer/timesheets/{timesheet_id}/decision": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:timesheet_id*"
       ],
       "responses": [
         "200",
@@ -822,6 +1167,17 @@
       ],
       "responses": [
         "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/applications/{app_id}/briefs": {
+      "body": [],
+      "parameters": [
+        "path:app_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
         "422"
       ]
     },
@@ -961,6 +1317,28 @@
         "422"
       ]
     },
+    "POST /tenants/{tenant_id}/briefs/{brief_id}/approve": {
+      "body": [],
+      "parameters": [
+        "path:brief_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/briefs/{brief_id}/send-to-candidate": {
+      "body": [],
+      "parameters": [
+        "path:brief_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "POST /tenants/{tenant_id}/candidates": {
       "body": [
         "application/json"
@@ -1062,6 +1440,31 @@
         "422"
       ]
     },
+    "POST /tenants/{tenant_id}/cash-balances": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/client-invoices/{invoice_id}/paid": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:invoice_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "POST /tenants/{tenant_id}/compliance/access-reviews": {
       "body": [],
       "parameters": [
@@ -1091,6 +1494,18 @@
       ],
       "parameters": [
         "path:rid*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/contracts/distribution-check": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
         "path:tenant_id*"
       ],
       "responses": [
@@ -1146,11 +1561,72 @@
         "422"
       ]
     },
+    "POST /tenants/{tenant_id}/engagements": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/engagements/{engagement_id}/end": {
+      "body": [],
+      "parameters": [
+        "path:engagement_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/engagements/{engagement_id}/start": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:engagement_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/engagements/{engagement_id}/timesheets": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:engagement_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
     "POST /tenants/{tenant_id}/expenses": {
       "body": [
         "application/json"
       ],
       "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/inquiries/{inquiry_id}/convert": {
+      "body": [],
+      "parameters": [
+        "header:If-Match",
+        "path:inquiry_id*",
         "path:tenant_id*"
       ],
       "responses": [
@@ -1214,6 +1690,17 @@
       ],
       "responses": [
         "201",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/lcats/{lcat_id}/screen": {
+      "body": [],
+      "parameters": [
+        "path:lcat_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "202",
         "422"
       ]
     },
@@ -1303,6 +1790,19 @@
         "422"
       ]
     },
+    "POST /tenants/{tenant_id}/requisitions/{req_id}/grants": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:req_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
+        "422"
+      ]
+    },
     "POST /tenants/{tenant_id}/requisitions/{req_id}/source": {
       "body": [],
       "parameters": [
@@ -1323,6 +1823,18 @@
       ],
       "responses": [
         "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/role-requests": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
         "422"
       ]
     },
@@ -1348,6 +1860,31 @@
       ],
       "responses": [
         "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/supplier-bills/{bill_id}/paid": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:bill_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "POST /tenants/{tenant_id}/suppliers": {
+      "body": [
+        "multipart/form-data"
+      ],
+      "parameters": [
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "201",
         "422"
       ]
     },
@@ -1423,6 +1960,26 @@
         "422"
       ]
     },
+    "PUT /portal/api/candidate/profile": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /portal/api/candidate/text-reminders": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
     "PUT /tenants/{tenant_id}/agents/{agent}": {
       "body": [
         "application/json"
@@ -1442,6 +1999,19 @@
       ],
       "parameters": [
         "path:cand_id*",
+        "path:tenant_id*"
+      ],
+      "responses": [
+        "200",
+        "422"
+      ]
+    },
+    "PUT /tenants/{tenant_id}/employers/{employer_id}/onboarding": {
+      "body": [
+        "application/json"
+      ],
+      "parameters": [
+        "path:employer_id*",
         "path:tenant_id*"
       ],
       "responses": [
@@ -1572,6 +2142,16 @@
         "requisition_id"
       ]
     },
+    "AskIn": {
+      "fields": {
+        "question": "string",
+        "requisition_id": "string"
+      },
+      "required": [
+        "question",
+        "requisition_id"
+      ]
+    },
     "AssessmentIn": {
       "fields": {
         "instructions": "string",
@@ -1597,14 +2177,13 @@
         "human_only_review": "boolean",
         "last_name": "string",
         "region": "any",
-        "resume": "string"
+        "resume": "any"
       },
       "required": [
         "consent_processing",
         "email",
         "first_name",
-        "last_name",
-        "resume"
+        "last_name"
       ]
     },
     "Body_candidate_resume_portal_api_candidate_resume_post": {
@@ -1613,6 +2192,38 @@
       },
       "required": [
         "file"
+      ]
+    },
+    "Body_candidate_signup_api_v1_agencies__slug__candidates_post": {
+      "fields": {
+        "consent_processing": "boolean",
+        "consent_talent_pool": "boolean",
+        "email": "string",
+        "full_name": "string",
+        "linkedin_url": "any",
+        "message": "any",
+        "phone": "any",
+        "resume": "any"
+      },
+      "required": [
+        "email",
+        "full_name"
+      ]
+    },
+    "Body_create_supplier_tenants__tenant_id__suppliers_post": {
+      "fields": {
+        "company": "string",
+        "contact_email": "string",
+        "contact_name": "string",
+        "insurance": "any",
+        "insurance_expires_on": "any",
+        "payment_terms_days": "integer",
+        "w9": "any"
+      },
+      "required": [
+        "company",
+        "contact_email",
+        "contact_name"
       ]
     },
     "Body_fcra_adverse_action_tenants__tenant_id__verifications__vid__adverse_action_post": {
@@ -1640,12 +2251,48 @@
         "kind"
       ]
     },
+    "Body_upload_resume_portal_api_candidate_resume_post": {
+      "fields": {
+        "resume": "string"
+      },
+      "required": [
+        "resume"
+      ]
+    },
     "BookIn": {
       "fields": {
         "slot": "string"
       },
       "required": [
         "slot"
+      ]
+    },
+    "BriefEdit": {
+      "fields": {
+        "account": "any",
+        "headline": "any",
+        "observed": "any",
+        "open_questions": "any"
+      },
+      "required": []
+    },
+    "BuilderIn": {
+      "fields": {
+        "certifications": "array",
+        "education": "array",
+        "email": "string",
+        "full_name": "string",
+        "links": "array",
+        "location": "any",
+        "phone": "any",
+        "projects": "array",
+        "roles": "array",
+        "summary": "any"
+      },
+      "required": [
+        "email",
+        "full_name",
+        "roles"
       ]
     },
     "CandidateDecisionIn": {
@@ -1681,12 +2328,22 @@
         "source"
       ]
     },
-    "CareerCheckoutIn": {
+    "CandidateReviewIn": {
       "fields": {
-        "tier": "string"
+        "confirm": "boolean",
+        "corrections": "array"
+      },
+      "required": []
+    },
+    "CashIn": {
+      "fields": {
+        "as_of": "string",
+        "operating": "any",
+        "reserve": "any"
       },
       "required": [
-        "tier"
+        "as_of",
+        "operating"
       ]
     },
     "ChangeIn": {
@@ -1696,6 +2353,12 @@
       "required": [
         "package"
       ]
+    },
+    "CheckoutIn": {
+      "fields": {
+        "tier": "any"
+      },
+      "required": []
     },
     "ClearanceIn": {
       "fields": {
@@ -1707,6 +2370,24 @@
         "level",
         "method",
         "verified_on"
+      ]
+    },
+    "ClientOnboardingIn": {
+      "fields": {
+        "billing_contact_name": "string",
+        "billing_email": "string",
+        "contract_payment_terms_days": "any",
+        "engagement_types": "array",
+        "hiring_contacts": "array",
+        "po_number": "any",
+        "staffing_partner": "any",
+        "terms": "any"
+      },
+      "required": [
+        "billing_contact_name",
+        "billing_email",
+        "engagement_types",
+        "hiring_contacts"
       ]
     },
     "CommercialIn": {
@@ -1729,16 +2410,14 @@
         "purpose"
       ]
     },
-    "ContactIn": {
+    "CorrectionIn": {
       "fields": {
-        "can_decide": "boolean",
-        "email": "string",
-        "name": "string",
-        "title": "any"
+        "section": "string",
+        "text": "string"
       },
       "required": [
-        "email",
-        "name"
+        "section",
+        "text"
       ]
     },
     "CounselReviewIn": {
@@ -1772,13 +2451,23 @@
         "kind"
       ]
     },
-    "DecisionIn": {
+    "DistributionIn": {
       "fields": {
-        "approve": "boolean",
-        "note": "any"
+        "amount": "any",
+        "shortfall_decision": "any"
       },
       "required": [
-        "approve"
+        "amount"
+      ]
+    },
+    "EducationEntry": {
+      "fields": {
+        "credential": "any",
+        "school": "string",
+        "year": "any"
+      },
+      "required": [
+        "school"
       ]
     },
     "EmployerDecisionIn": {
@@ -1825,6 +2514,30 @@
         "title"
       ]
     },
+    "EngagementIn": {
+      "fields": {
+        "approver_contact_id": "string",
+        "bill_rate": "any",
+        "candidate_id": "string",
+        "client_pays_wages": "boolean",
+        "client_terms_days": "integer",
+        "employer_id": "string",
+        "end_date": "any",
+        "expected_hours_month": "integer",
+        "pay_rate": "any",
+        "requisition_id": "any",
+        "start_date": "string",
+        "supplier_id": "any"
+      },
+      "required": [
+        "approver_contact_id",
+        "bill_rate",
+        "candidate_id",
+        "employer_id",
+        "pay_rate",
+        "start_date"
+      ]
+    },
     "ExpenseIn": {
       "fields": {
         "amount": "any",
@@ -1865,9 +2578,44 @@
         "score"
       ]
     },
+    "GrantIn": {
+      "fields": {
+        "contact_id": "string",
+        "days": "integer"
+      },
+      "required": [
+        "contact_id"
+      ]
+    },
     "HTTPValidationError": {
       "fields": {
         "detail": "array"
+      },
+      "required": []
+    },
+    "InquiryIn": {
+      "fields": {
+        "company": "any",
+        "email": "string",
+        "full_name": "string",
+        "message": "string",
+        "phone": "string"
+      },
+      "required": [
+        "email",
+        "full_name",
+        "message",
+        "phone"
+      ]
+    },
+    "InquiryPatch": {
+      "fields": {
+        "company": "any",
+        "follow_up_at": "any",
+        "note": "any",
+        "owner": "any",
+        "stage": "any",
+        "value": "any"
       },
       "required": []
     },
@@ -1910,6 +2658,15 @@
         "license_ref",
         "permitted_uses",
         "provider"
+      ]
+    },
+    "Line": {
+      "fields": {
+        "source": "any",
+        "text": "string"
+      },
+      "required": [
+        "text"
       ]
     },
     "MemberIn": {
@@ -1989,6 +2746,14 @@
       },
       "required": []
     },
+    "PaidIn": {
+      "fields": {
+        "paid_on": "string"
+      },
+      "required": [
+        "paid_on"
+      ]
+    },
     "PlacementIn": {
       "fields": {
         "base_salary": "any",
@@ -2013,6 +2778,14 @@
         "purpose"
       ]
     },
+    "PracticeIn": {
+      "fields": {
+        "application_id": "string"
+      },
+      "required": [
+        "application_id"
+      ]
+    },
     "PreferencesIn": {
       "fields": {
         "contact_channel": "any",
@@ -2024,6 +2797,26 @@
         "work_modes": "any"
       },
       "required": []
+    },
+    "ProfileIn": {
+      "fields": {
+        "available_from": "any",
+        "city": "any",
+        "contact_channel": "any",
+        "headline": "any",
+        "linkedin_url": "any",
+        "min_base_salary": "any",
+        "phone": "any",
+        "region": "any",
+        "relocate": "any",
+        "roles": "array",
+        "skills": "array",
+        "work_modes": "array"
+      },
+      "required": [
+        "roles",
+        "work_modes"
+      ]
     },
     "RequisitionIn": {
       "fields": {
@@ -2075,6 +2868,45 @@
         "application_id"
       ]
     },
+    "RoleEntry": {
+      "fields": {
+        "company": "string",
+        "details": "string",
+        "end": "any",
+        "start": "string",
+        "title": "string"
+      },
+      "required": [
+        "company",
+        "details",
+        "start",
+        "title"
+      ]
+    },
+    "RoleRequestIn": {
+      "fields": {
+        "bill_rate": "any",
+        "business_outcome": "string",
+        "engagement_type": "string",
+        "essential_skills": "array",
+        "interview_steps": "array",
+        "location": "string",
+        "salary_max": "any",
+        "salary_min": "any",
+        "start_date": "any",
+        "teachable_skills": "array",
+        "title": "string",
+        "work_mode": "string"
+      },
+      "required": [
+        "business_outcome",
+        "engagement_type",
+        "essential_skills",
+        "location",
+        "title",
+        "work_mode"
+      ]
+    },
     "ScoreIn": {
       "fields": {
         "scores": "object"
@@ -2119,6 +2951,32 @@
         "package"
       ]
     },
+    "StaffRoleRequestIn": {
+      "fields": {
+        "bill_rate": "any",
+        "business_outcome": "string",
+        "employer_id": "string",
+        "engagement_type": "string",
+        "essential_skills": "array",
+        "interview_steps": "array",
+        "location": "string",
+        "salary_max": "any",
+        "salary_min": "any",
+        "start_date": "any",
+        "teachable_skills": "array",
+        "title": "string",
+        "work_mode": "string"
+      },
+      "required": [
+        "business_outcome",
+        "employer_id",
+        "engagement_type",
+        "essential_skills",
+        "location",
+        "title",
+        "work_mode"
+      ]
+    },
     "StaffingIn": {
       "fields": {
         "bid": "string",
@@ -2130,6 +2988,12 @@
         "candidate_id",
         "lcat_id"
       ]
+    },
+    "StartIn": {
+      "fields": {
+        "shortfall_decision": "any"
+      },
+      "required": []
     },
     "SubmissionDecisionIn": {
       "fields": {
@@ -2168,6 +3032,41 @@
         "slug"
       ]
     },
+    "TermsIn": {
+      "fields": {
+        "agreement_ref": "string",
+        "agreement_signed_on": "any",
+        "fee_percent": "any",
+        "guarantee_days": "integer",
+        "payment_terms_days": "integer"
+      },
+      "required": [
+        "agreement_ref",
+        "fee_percent",
+        "guarantee_days",
+        "payment_terms_days"
+      ]
+    },
+    "TextRemindersIn": {
+      "fields": {
+        "agree": "boolean",
+        "phone": "string"
+      },
+      "required": [
+        "agree",
+        "phone"
+      ]
+    },
+    "TimesheetIn": {
+      "fields": {
+        "hours": "any",
+        "week_start": "string"
+      },
+      "required": [
+        "hours",
+        "week_start"
+      ]
+    },
     "TopupIn": {
       "fields": {
         "note": "any",
@@ -2204,6 +3103,48 @@
         "candidate_id",
         "claim",
         "kind"
+      ]
+    },
+    "recruitops__api__ContactIn": {
+      "fields": {
+        "can_decide": "boolean",
+        "email": "string",
+        "name": "string",
+        "title": "any"
+      },
+      "required": [
+        "email",
+        "name"
+      ]
+    },
+    "recruitops__api__DecisionIn": {
+      "fields": {
+        "approve": "boolean",
+        "note": "any"
+      },
+      "required": [
+        "approve"
+      ]
+    },
+    "recruitops__contracts__DecisionIn": {
+      "fields": {
+        "approve": "boolean",
+        "note": "any"
+      },
+      "required": [
+        "approve"
+      ]
+    },
+    "recruitops__intake__ContactIn": {
+      "fields": {
+        "can_decide": "boolean",
+        "email": "string",
+        "name": "string",
+        "title": "any"
+      },
+      "required": [
+        "email",
+        "name"
       ]
     }
   }

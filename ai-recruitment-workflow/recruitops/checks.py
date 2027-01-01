@@ -44,6 +44,11 @@ def problems(settings: Settings) -> list[str]:
         p.append("RECRUITOPS_LLM_PROVIDER must be 'claude' in production")
     elif not settings.anthropic_api_key:
         p.append("RECRUITOPS_ANTHROPIC_API_KEY is required")
+    if settings.sms_provider == "fake":
+        p.append("RECRUITOPS_SMS_PROVIDER must be 'twilio' or 'off' in production (the stand-in sends nothing)")
+    if settings.sms_provider == "twilio" and not (settings.twilio_account_sid and settings.twilio_auth_token
+                                                  and settings.twilio_from_number):
+        p.append("Twilio needs RECRUITOPS_TWILIO_ACCOUNT_SID, RECRUITOPS_TWILIO_AUTH_TOKEN and RECRUITOPS_TWILIO_FROM_NUMBER")
     if settings.billing_provider == "stripe" and not (settings.stripe_api_key and settings.stripe_webhook_secret):
         p.append("Stripe needs RECRUITOPS_STRIPE_API_KEY and RECRUITOPS_STRIPE_WEBHOOK_SECRET")
     if settings.malware_scanner not in ("clamav", "guardduty"):

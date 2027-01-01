@@ -115,6 +115,176 @@ class Tenant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class Inquiry(Base):
+    """An employer inquiry from the public site. Phase 5 turns these into the sales inbox (owner, stage, follow-up,
+    deal value); ``version`` guards edits (If-Match)."""
+
+    __tablename__ = "inquiries"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="employer")
+    full_name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    company: Mapped[str | None] = mapped_column(String(200))
+    message: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(40), default="website")
+    stage: Mapped[str] = mapped_column(String(30), default="new")
+    owner: Mapped[str | None] = mapped_column(String(254))
+    follow_up_at: Mapped[datetime | None] = mapped_column(DateTime)
+    value_cents: Mapped[int | None] = mapped_column(Integer)
+    employer_id: Mapped[str | None] = mapped_column(ForeignKey("employers.id"))
+    notes: Mapped[list] = mapped_column(JSON, default=list)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Supplier(Base):
+    """A contractor's own company (or the contractor as a sole trader): who the agency pays for approved hours."""
+
+    __tablename__ = "suppliers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    company: Mapped[str] = mapped_column(String(200))
+    contact_name: Mapped[str] = mapped_column(String(120))
+    contact_email: Mapped[str] = mapped_column(String(254))
+    # {"w9": {...}, "insurance": {...}}: filename, storage key, sha256, scan status, uploaded_at
+    documents: Mapped[dict] = mapped_column(JSON, default=dict)
+    insurance_expires_on: Mapped[date | None] = mapped_column(Date)
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=15)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Engagement(Base):
+    """A contract placement. Amounts are whole cents in ``currency``; hours are hundredths of an hour."""
+
+    __tablename__ = "engagements"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    employer_id: Mapped[str] = mapped_column(ForeignKey("employers.id"))
+    candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"))
+    supplier_id: Mapped[str | None] = mapped_column(ForeignKey("suppliers.id"))
+    requisition_id: Mapped[str | None] = mapped_column(ForeignKey("requisitions.id"))
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    bill_rate_cents: Mapped[int] = mapped_column(Integer)
+    pay_rate_cents: Mapped[int] = mapped_column(Integer)
+    expected_hours_month: Mapped[int] = mapped_column(Integer, default=160)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    client_terms_days: Mapped[int] = mapped_column(Integer, default=30)
+    # The client pays the contractor's wages directly (left out of the reserve rule).
+    client_pays_wages: Mapped[bool] = mapped_column(Boolean, default=False)
+    approver_contact_id: Mapped[str | None] = mapped_column(ForeignKey("employer_contacts.id"))
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, active, ended
+    started_by: Mapped[str | None] = mapped_column(String(254))
+    reserve_decision: Mapped[dict] = mapped_column(JSON, default=dict)  # owner's recorded decision on a shortfall
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Timesheet(Base):
+    __tablename__ = "timesheets"
+    __table_args__ = (UniqueConstraint("engagement_id", "week_start", name="uq_timesheet_week"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), index=True)
+    week_start: Mapped[date] = mapped_column(Date)
+    hours_x100: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="submitted")  # submitted, approved, rejected
+    submitted_by: Mapped[str] = mapped_column(String(254))
+    decided_by: Mapped[str | None] = mapped_column(String(254))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str | None] = mapped_column(String(500))
+    client_invoice_id: Mapped[str | None] = mapped_column(String(32))
+    supplier_bill_id: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ClientInvoice(Base):
+    __tablename__ = "client_invoices"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), index=True)
+    hours_x100: Mapped[int] = mapped_column(Integer)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    issued_on: Mapped[date] = mapped_column(Date)
+    due_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open, paid, void
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    recorded_by: Mapped[str | None] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SupplierBill(Base):
+    __tablename__ = "supplier_bills"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), index=True)
+    supplier_id: Mapped[str | None] = mapped_column(ForeignKey("suppliers.id"))
+    hours_x100: Mapped[int] = mapped_column(Integer)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    due_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open, paid
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    recorded_by: Mapped[str | None] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CashBalance(Base):
+    """Cleared funds on a date, entered by the owner (or imported). Unpaid invoices are never cash."""
+
+    __tablename__ = "cash_balances"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    as_of: Mapped[date] = mapped_column(Date)
+    operating_cents: Mapped[int] = mapped_column(Integer)
+    reserve_cents: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    entered_by: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CandidateBrief(Base):
+    """A versioned one-page brief: what the candidate says they did, what a person observed, what is still open.
+    A published version never changes; an edit makes a new version. The candidate can correct a version before it
+    is approved, and clients see only the latest approved version, through a grant for that search."""
+
+    __tablename__ = "candidate_briefs"
+    __table_args__ = (UniqueConstraint("application_id", "version", name="uq_brief_version"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    application_id: Mapped[str] = mapped_column(ForeignKey("applications.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    # draft, with_candidate, corrected, confirmed, approved, superseded
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    headline: Mapped[str] = mapped_column(String(300), default="")
+    account: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "source"}]: the candidate's own account
+    observed: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "source", "by"}]: what a person observed
+    open_questions: Mapped[list] = mapped_column(JSON, default=list)  # [{"text", "criterion_id"}]
+    corrections: Mapped[list] = mapped_column(JSON, default=list)  # [{"at", "section", "text"}] from the candidate
+    candidate_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_by: Mapped[str] = mapped_column(String(254))
+    approved_by: Mapped[str | None] = mapped_column(String(254))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ClientGrant(Base):
+    """A client contact may read approved briefs for one search until the grant expires or is revoked."""
+
+    __tablename__ = "client_grants"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    requisition_id: Mapped[str] = mapped_column(ForeignKey("requisitions.id"), index=True)
+    contact_id: Mapped[str] = mapped_column(ForeignKey("employer_contacts.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_by: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class ApiIdempotency(Base):
     """One stored response per (scope, route, Idempotency-Key): a retried create returns the same receipt, and the
     same key with a different body is refused (409)."""
@@ -294,6 +464,9 @@ class Employer(Base):
     ats_config: Mapped[dict] = mapped_column(JSON, default=dict)  # e.g. {"source_id": 123}; credentials live in secrets
     stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
     billing_email: Mapped[str | None] = mapped_column(String(320))
+    # Client onboarding form: billing contact, purchase order, staffing partner, engagement types.
+    profile: Mapped[dict] = mapped_column(JSON, default=dict)
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -361,6 +534,10 @@ class Requisition(Base):
     owner: Mapped[str | None] = mapped_column(String(320))  # recruiter responsible
     source: Mapped[str] = mapped_column(String(30), default="recruiter")  # recruiter, employer_portal
     submitted_by_contact_id: Mapped[str | None] = mapped_column(ForeignKey("employer_contacts.id"))
+    # Role request form: business outcome, essential and teachable skills, start date, interview steps.
+    role_details: Mapped[dict] = mapped_column(JSON, default=dict)
+    engagement_type: Mapped[str] = mapped_column(String(20), default="direct_hire")  # direct_hire, contract
+    bill_rate_cents: Mapped[int | None] = mapped_column(Integer)  # contract roles: hourly bill rate
     opened_at: Mapped[datetime | None] = mapped_column(DateTime)
     filled_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -390,6 +567,7 @@ class Candidate(Base):
     last_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(320))
     phone: Mapped[str | None] = mapped_column(String(40))
+    sms_phone: Mapped[str | None] = mapped_column(String(20), index=True)  # +1…, set only with sms_reminders consent
     city: Mapped[str | None] = mapped_column(String(120))
     region: Mapped[str | None] = mapped_column(String(80))  # state/province; ZIP codes are not collected
     country: Mapped[str | None] = mapped_column(String(2))
@@ -858,13 +1036,30 @@ class CareerSubscription(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
     candidate_id: Mapped[str] = mapped_column(ForeignKey("candidates.id"))
-    tier: Mapped[str] = mapped_column(String(20))  # basic, plus, pro
-    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, active, canceled
+    tier: Mapped[str] = mapped_column(String(20))  # monthly (older rows: basic, plus, pro)
+    # trialing, active, free (trial over, no card), pending (checkout started), canceled
+    status: Mapped[str] = mapped_column(String(20), default="pending")
     stripe_customer_id: Mapped[str | None] = mapped_column(String(80))
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(80))
     feedback: Mapped[list] = mapped_column(JSON, default=list)  # [{"at", "suggestions": [{"area", "suggestion"}]}]
+    trial_started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime)
+    reminders: Mapped[list] = mapped_column(JSON, default=list)  # trial days a reminder went out for: [23, 28]
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class CareerTrialClaim(Base):
+    """One free trial per email address per agency, kept as a hash so it outlives account deletion."""
+
+    __tablename__ = "career_trial_claims"
+    __table_args__ = (UniqueConstraint("tenant_id", "email_hash", name="uq_career_trial_claim"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    email_hash: Mapped[str] = mapped_column(String(64))
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Expense(Base):

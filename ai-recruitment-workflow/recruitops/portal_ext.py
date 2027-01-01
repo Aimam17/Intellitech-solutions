@@ -7,7 +7,6 @@ satisfaction check-ins.
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from recruitops import audit, plans
+from recruitops import audit
 from recruitops import queue as q
 from recruitops.api_ext import PreferencesIn, set_preferences
 from recruitops.auth import PortalSubject, candidate_portal, employer_portal
@@ -24,8 +23,6 @@ from recruitops.config import get_settings
 from recruitops.db import get_session
 from recruitops.models import (
     Application,
-    CareerSubscription,
-    Document,
     Employer,
     FollowUp,
     Interview,
@@ -33,7 +30,6 @@ from recruitops.models import (
     Requisition,
     SatisfactionResponse,
     Submission,
-    Tenant,
     utcnow,
 )
 
@@ -143,90 +139,9 @@ def candidate_feedback(body: FeedbackIn, p: PortalSubject = Depends(candidate_po
 
 # ---------------------------------------------------------------------------------------------- CareerAI
 def _career_enabled(s: Session, tenant_id: str) -> bool:
-    t = s.get(Tenant, tenant_id)
-    return get_settings().careerai_enabled and bool((t.settings or {}).get("careerai_enabled"))
+    from recruitops.career import career_enabled
 
-
-@router.get("/candidate/career")
-def career(p: PortalSubject = Depends(candidate_portal), s: Session = Depends(get_session)) -> dict:
-    sub = s.scalar(select(CareerSubscription).where(CareerSubscription.candidate_id == p.candidate.id))
-    return {"enabled": _career_enabled(s, p.tenant_id), "tiers": plans.PRODUCTS["careerai"]["tiers"],
-            "note": "CareerAI is optional and separate from your applications: recruiters cannot see whether you "
-                    "subscribe, and it never affects how your applications are handled.",
-            "subscription": {"tier": sub.tier, "status": sub.status, "feedback": sub.feedback} if sub else None}
-
-
-class CareerCheckoutIn(BaseModel):
-    tier: str = Field(pattern="^(basic|plus|pro)$")
-
-
-@router.post("/candidate/career/checkout")
-def career_checkout(body: CareerCheckoutIn, p: PortalSubject = Depends(candidate_portal), s: Session = Depends(get_session)) -> dict:
-    import json
-    import os
-
-    from recruitops import providers
-
-    if not _career_enabled(s, p.tenant_id):
-        raise HTTPException(404, "not available")
-    c = p.candidate
-    sub = s.scalar(select(CareerSubscription).where(CareerSubscription.candidate_id == c.id))
-    if sub and sub.status == "active":
-        raise HTTPException(409, "you already subscribe")
-    if sub is None:
-        sub = CareerSubscription(tenant_id=c.tenant_id, candidate_id=c.id, tier=body.tier)
-        s.add(sub)
-    sub.tier, sub.status = body.tier, "pending"
-    s.flush()
-    settings = get_settings()
-    prices = json.loads(os.environ.get("RECRUITOPS_STRIPE_PRICES", "{}"))
-    key = f"careerai_{body.tier}"
-    if key not in prices and settings.billing_provider == "stripe":
-        raise HTTPException(503, "CareerAI pricing is not configured")
-    billing = providers.billing_for(settings)
-    sub.stripe_customer_id = billing.ensure_customer(c.full_name, c.email, {"career_subscription_id": sub.id},
-                                                     sub.stripe_customer_id)
-    base = settings.public_base_url.rstrip("/")
-    url = billing.subscription_checkout(sub.stripe_customer_id, prices.get(key, f"price_{key}"),
-                                        f"{base}/portal/candidate?career=ok", f"{base}/portal/candidate?career=cancelled",
-                                        {"tenant_id": c.tenant_id, "career_subscription_id": sub.id, "tier": body.tier})
-    return {"checkout_url": url}
-
-
-@router.post("/candidate/career/resume-feedback", status_code=202)
-def career_resume_feedback(p: PortalSubject = Depends(candidate_portal), s: Session = Depends(get_session)) -> dict:
-    sub = s.scalar(select(CareerSubscription).where(CareerSubscription.candidate_id == p.candidate.id))
-    if sub is None or sub.status != "active" or not _career_enabled(s, p.tenant_id):
-        raise HTTPException(402, "résumé feedback is part of a CareerAI subscription")
-    month = date.today().strftime("%Y-%m")
-    limit = {"basic": 2, "plus": 10, "pro": 50}[sub.tier]
-    if sum(1 for f in sub.feedback or [] if f["at"].startswith(month)) >= limit:
-        raise HTTPException(429, f"your {sub.tier} plan includes {limit} reviews a month")
-    doc_id = s.scalar(select(Document.id).where(Document.candidate_id == p.candidate.id, Document.kind == "resume",
-                                                Document.scan_status == "clean").order_by(Document.created_at.desc()).limit(1))
-    if doc_id is None:
-        raise HTTPException(409, "upload a résumé first")
-    job = q.enqueue(s, tenant_id=p.tenant_id, type="careerai.resume_feedback", bot="communication",
-                    idempotency_key=f"career-feedback:{sub.id}:{doc_id}:{len(sub.feedback or [])}",
-                    payload={"subscription_id": sub.id})
-    return {"job_id": job.id}
-
-
-@router.get("/candidate/career/jobs")
-def career_jobs(p: PortalSubject = Depends(candidate_portal), s: Session = Depends(get_session)) -> list[dict]:
-    """Open roles that fit the candidate's stated preferences. Public job information only, the same list anyone
-    sees on the agency's job page, so subscribers get no access others lack."""
-    prefs = p.candidate.preferences or {}
-    roles = [r.lower() for r in prefs.get("roles", [])]
-    modes = set(prefs.get("work_modes", []))
-    out = []
-    for r in s.scalars(select(Requisition).where(Requisition.tenant_id == p.tenant_id, Requisition.status == "open")):
-        if roles and not any(word in r.title.lower() for role in roles for word in role.split()):
-            continue
-        if modes and r.work_mode not in modes:
-            continue
-        out.append({"id": r.id, "title": r.title, "location": r.location, "work_mode": r.work_mode})
-    return out[:50]
+    return career_enabled(s, tenant_id)
 
 
 # ============================================================================================ employer

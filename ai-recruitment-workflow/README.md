@@ -18,7 +18,15 @@ The build follows the *AI Recruitment Workflow Overview*: one master orchestrato
 (`recruitops/workforce.py`). Every job in the queue belongs to one agent, so controls, budgets, metrics and the
 command center use the same names. Agencies pick one of three packages (Starter, Growth, Scale), and each higher
 package switches on more agents: see [docs/saas-packages.md](docs/saas-packages.md), which also covers self-serve
-sign-up, the free trial and `recruitops-admin agent-check`, the harness that proves each agent works. See [docs/architecture.md](docs/architecture.md) for how the overview's
+sign-up, the free trial and `recruitops-admin agent-check`, the harness that proves each agent works.
+[docs/intake-forms.md](docs/intake-forms.md) lists the public and portal forms (employer inquiry, candidate sign-up,
+profile, résumé upload and builder, client onboarding, role requests).
+[docs/contract-recruiting.md](docs/contract-recruiting.md) covers contracts, timesheets, invoices, margin and the cash
+reserve rule; [docs/briefs-and-inbox.md](docs/briefs-and-inbox.md) the sales inbox, versioned candidate briefs, client
+access per search, the client assistant, ATS sync and GovTalent screening.
+[docs/data-separation.md](docs/data-separation.md) explains how agencies' data is kept apart in the code and by
+PostgreSQL row-level security; [docs/demo-agency.md](docs/demo-agency.md) the `seed-demo` command; and
+[docs/text-reminders.md](docs/text-reminders.md) opt-in interview reminders by text. See [docs/architecture.md](docs/architecture.md) for how the overview's
 stack maps to this build.
 
 | Agent | What it does here | Who decides |
@@ -124,7 +132,7 @@ All seven offerings from the overview are implemented; prices are proposed plann
 | TalentVerify | $25–$150 per verification | Metered per completed verification; billed monthly to the subscription |
 | TalentAssess | $49–$199 per assessment | Metered per assigned exercise |
 | GovTalent AI | $999–$4,999 a month | Add-on unlocking LCAT mapping and staffing plans on any plan |
-| CareerAI | $29–$149 a month | Candidate subscription (résumé feedback, matching open roles); off until counsel has reviewed fee rules; never visible to recruiters |
+| Candidate career plan | $9.99 a month after a 30-day free trial | Free account for every candidate; trial then one plan (résumé feedback, job matches, interview practice, salary guide); live charges off until counsel signs off; never visible to recruiters ([docs/candidate-plan.md](docs/candidate-plan.md)) |
 
 ## Government contractors
 

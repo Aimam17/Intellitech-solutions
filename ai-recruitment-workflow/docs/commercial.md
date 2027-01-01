@@ -12,7 +12,7 @@ for the product names before using them publicly.
 | TalentVerify | $25–$150 per verification | Metered: each completed verification for a SaaS agency records one unit at the agency's price (`unit_prices`, set by the platform operator within the range). Units are reported to the agency's Stripe subscription on the 1st of each month (`billing.report_usage`). |
 | TalentAssess | $49–$199 per assessment | Metered per assigned exercise, the same way. |
 | GovTalent AI | $999–$4,999 a month | Add-on with tiers `team` ($999), `program` ($2,499) and `enterprise` ($4,999). It unlocks the government-contracting features (LCAT mapping, staffing plans) on any plan. Checkout: `POST /tenants/{id}/billing/checkout-addon`. The platform operator can also grant it (`PUT /platform/tenants/{id}/commercial`). |
-| CareerAI | $29–$149 a month | A candidate's own subscription (`basic` $29, `plus` $79, `pro` $149): résumé feedback (2, 10 or 50 reviews a month) and open roles that match their stated preferences. See the safeguards below. |
+| Candidate career plan | $9.99 a month after a 30-day free trial | One plan replaces the earlier CareerAI tiers: résumé feedback (5 a month), job matches, interview practice and a salary guide, on top of a free account. Details: [candidate-plan.md](candidate-plan.md). |
 
 The founder's own agency is the `internal` plan and is never metered. `GET /platform/finance` (platform admins)
 shows recurring revenue by plan, add-ons, CareerAI and metered usage, next to the overview's planning figures.

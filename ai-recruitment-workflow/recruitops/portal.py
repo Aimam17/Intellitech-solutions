@@ -16,7 +16,7 @@ from recruitops import audit, compliance, pipeline, plans
 from recruitops import queue as q
 from recruitops.auth import PortalSubject, candidate_portal, employer_portal
 from recruitops.config import get_settings
-from recruitops.db import get_session
+from recruitops.db import bind_tenant, get_session
 from recruitops.models import (
     Application,
     Approval,
@@ -79,6 +79,7 @@ def public_jobs(slug: str, s: Session = Depends(get_session)) -> dict:
     t = s.scalar(select(Tenant).where(Tenant.slug == slug))
     if t is None:
         raise HTTPException(404, "not found")
+    bind_tenant(s, t.id)
     reqs = s.scalars(select(Requisition).where(Requisition.tenant_id == t.id, Requisition.status == "open"))
     return {"agency": _agency(s, t.id),
             "ai_use": "We use software that looks for evidence of each role's published requirements in your documents "
@@ -95,13 +96,16 @@ async def apply(slug: str, req_id: str, request: Request, first_name: str = Form
                 last_name: str = Form(min_length=1, max_length=120), email: str = Form(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
                 city: str | None = Form(default=None), region: str | None = Form(default=None),
                 consent_processing: bool = Form(...), consent_talent_pool: bool = Form(default=False),
-                human_only_review: bool = Form(default=False), resume: UploadFile = File(...),
+                human_only_review: bool = Form(default=False), resume: UploadFile | None = File(default=None),
                 s: Session = Depends(get_session)) -> dict:
     from recruitops.api import store_upload
 
     t = s.scalar(select(Tenant).where(Tenant.slug == slug))
+    if t is None:
+        raise HTTPException(404, "job not found")
+    bind_tenant(s, t.id)
     r = s.get(Requisition, req_id)
-    if t is None or r is None or r.tenant_id != t.id or r.status != "open":
+    if r is None or r.tenant_id != t.id or r.status != "open":
         raise HTTPException(404, "job not found")
     if not consent_processing:
         raise HTTPException(422, "we need your agreement to process your application")
@@ -123,7 +127,8 @@ async def apply(slug: str, req_id: str, request: Request, first_name: str = Form
     compliance.record_consent(s, c, "processing", True, "portal", f"candidate:{c.id}")
     if consent_talent_pool:
         compliance.record_consent(s, c, "talent_pool", True, "portal", f"candidate:{c.id}")
-    await store_upload(s, t.id, c, "resume", resume, f"candidate:{c.id}")
+    if resume is not None and resume.filename:  # a résumé is optional (PDF or Word, 5 MB)
+        await store_upload(s, t.id, c, "resume", resume, f"candidate:{c.id}")
     a = s.scalar(select(Application).where(Application.requisition_id == r.id, Application.candidate_id == c.id))
     if a is None:
         a = Application(tenant_id=t.id, requisition_id=r.id, candidate_id=c.id, stage="interested",
@@ -512,8 +517,20 @@ async def stripe_webhook(request: Request, s: Session = Depends(get_session)) ->
         sub = s.get(CareerSubscription, meta["career_subscription_id"])
         if sub and sub.tenant_id == tenant_id:
             sub.stripe_subscription_id = obj.get("id")
-            sub.status = "canceled" if event["type"].endswith("deleted") else (
-                "active" if obj.get("status") in ("active", "trialing") else obj.get("status", sub.status))
+            stripe_status = obj.get("status")
+            if event["type"].endswith("deleted"):
+                sub.status = "canceled"
+            elif stripe_status == "trialing" and sub.trial_ends_at:
+                sub.status = "trialing"  # a card is on file; the plan starts when the trial ends
+            elif stripe_status in ("active", "trialing"):
+                sub.status = "active"
+            elif stripe_status:
+                sub.status = stripe_status
+            sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end"))
+            if obj.get("current_period_end"):
+                from datetime import UTC, datetime
+
+                sub.current_period_end = datetime.fromtimestamp(int(obj["current_period_end"]), UTC).replace(tzinfo=None)
             effect = {"career_subscription": sub.id, "status": sub.status}
     elif event["type"].startswith("customer.subscription.") and meta.get("addon") in plans.ADDONS and tenant_id:
         t = s.get(Tenant, tenant_id)
